@@ -96,7 +96,7 @@ com.meridian
 |---|---|
 | 工程组织 | Monorepo 模板工程 |
 | 后端语言 | Java 17+ |
-| 后端框架 | Spring Boot 4.1.0 |
+| 后端框架 | Spring Boot 4.1.3 |
 | API 文档 | SpringDoc OpenAPI 3.1.1 |
 | 后端构建 | Maven 多模块 |
 | 数据库 | MySQL 8 |
@@ -814,7 +814,7 @@ Refresh Token：HttpOnly + Secure + SameSite Cookie
 
 ### 8.5 CORS、Header 与注入防护
 
-- 生产 CORS 只允许配置域名，禁止 `*` 与 `allowCredentials(true)` 组合。
+- 生产 CORS 只允许配置域名，禁止 `*` 与 `allowCredentials(true)` 组合。基础与生产配置默认无来源、不允许凭据；生产来源必须通过 `MERIDIAN_WEB_CORS_ALLOWED_ORIGINS` 显式提供，`dev` 才使用本地前端默认来源。
 - 无状态 JWT API 可关闭传统 Session CSRF；如果 Refresh Token 使用 Cookie，必须评估 SameSite 或自定义 Header 防护。
 - 基础响应头：`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Cache-Control`。
 - SQL 使用参数绑定，禁止拼接用户输入；动态排序字段必须白名单。

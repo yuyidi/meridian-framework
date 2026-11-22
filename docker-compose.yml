@@ -13,7 +13,7 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-meridian_local_password}
       TZ: Asia/Shanghai
     ports:
-      - "${MYSQL_PORT:-33061}:3306"
+      - "127.0.0.1:${MYSQL_PORT:-33061}:3306"
     volumes:
       - meridian-mysql-data:/var/lib/mysql
     healthcheck:

@@ -6,11 +6,11 @@
 
 **Architecture:** The repository is one template project. The backend is a Maven multi-module Spring Boot application with `platform`, `module`, and `server` boundaries. The frontend is a Vue 3 + TypeScript + Tailwind application using a shadcn-vue-compatible component layer. The first vertical slice proves compilation, database initialization, health access, and frontend-to-backend communication.
 
-**Tech Stack:** Java 17, Spring Boot 4.1.0, Maven, MySQL 8, Flyway, MyBatis-Plus, Vue 3, TypeScript, Vite, Tailwind CSS 4, shadcn-vue conventions, Reka UI, Pinia, Vue Router, Vitest, Docker Compose, GitHub Actions.
+**Tech Stack:** Java 17, Spring Boot 4.1.3, Maven, MySQL 8, Flyway, MyBatis-Plus, Vue 3, TypeScript, Vite, Tailwind CSS 4, shadcn-vue conventions, Reka UI, Pinia, Vue Router, Vitest, Docker Compose, GitHub Actions.
 
 **Spec:** `docs/superpowers/specs/2026-11-22-meridian-framework-design.md`
 
-> **Final-review correction (authoritative):** the implementation uses Java 17, Spring Boot 4.1.0, SpringDoc OpenAPI 3.1.1, MyBatis-Plus 3.5.17 via `mybatis-plus-spring-boot4-starter` (plus the 3.5.17 JSQLParser module), Node.js 22 LTS, and pnpm 9.9.0. `make backend` exports root `.env`, installs the full Maven reactor, then starts `meridian-server`; `make db-up` waits for MySQL health. Base configuration contains no local credentials and disables Flyway; dev/test own automatic/explicit migration behavior; production disables Flyway and requires environment datasource values.
+> **Final-review correction (authoritative):** the implementation uses Java 17, Spring Boot 4.1.3, SpringDoc OpenAPI 3.1.1, MyBatis-Plus 3.5.17 via `mybatis-plus-spring-boot4-starter` (plus the 3.5.17 JSQLParser module), Node.js 22 LTS, and pnpm 9.9.0. `make backend` exports root `.env`, installs the full Maven reactor, then starts `meridian-server`; `make db-up` waits for MySQL health. Base configuration contains no local credentials and disables Flyway; dev/test own automatic/explicit migration behavior; production disables Flyway and requires environment datasource values.
 
 ## Global Constraints
 
@@ -256,7 +256,7 @@ git commit -m "chore: add Meridian local environment baseline"
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>4.1.0</version>
+    <version>4.1.3</version>
     <relativePath/>
   </parent>
   <groupId>com.meridian</groupId>
@@ -372,6 +372,8 @@ git commit -m "build: create Meridian Maven module skeleton"
 ---
 
 ### Task 3: Core Result and Error Model
+
+Success `code` is the JSON number `0`; failure `code` is a stable string such as `COMMON_0001`. The runtime representation therefore stores `Object`, not `String`.
 
 **Files:**
 - Create: `backend/platform/meridian-platform-core/src/main/java/com/meridian/platform/core/result/Result.java`
@@ -500,12 +502,12 @@ package com.meridian.platform.core.result;
 import com.meridian.platform.core.error.ErrorCode;
 
 public final class Result<T> {
-    private final String code;
+    private final Object code;
     private final String message;
     private final T data;
     private final String traceId;
 
-    private Result(String code, String message, T data, String traceId) {
+    private Result(Object code, String message, T data, String traceId) {
         this.code = code;
         this.message = message;
         this.data = data;
@@ -515,14 +517,14 @@ public final class Result<T> {
     public static Result<Void> success() { return success(null); }
 
     public static <T> Result<T> success(T data) {
-        return new Result<>("0", "success", data, null);
+        return new Result<>(0, "success", data, null);
     }
 
     public static <T> Result<T> failure(ErrorCode errorCode, String message, String traceId) {
         return new Result<>(errorCode.getCode(), message, null, traceId);
     }
 
-    public String getCode() { return code; }
+    public Object getCode() { return code; }
     public String getMessage() { return message; }
     public T getData() { return data; }
     public String getTraceId() { return traceId; }
@@ -1082,8 +1084,8 @@ springdoc:
 meridian:
   web:
     cors:
-      allowed-origins: ${MERIDIAN_WEB_CORS_ALLOWED_ORIGINS:http://localhost:5173}
-      allow-credentials: ${MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS:true}
+      allowed-origins: ${MERIDIAN_WEB_CORS_ALLOWED_ORIGINS:}
+      allow-credentials: ${MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS:false}
 ```
 
 `application-dev.yml`:
@@ -1099,6 +1101,11 @@ spring:
     enabled: true
     locations: classpath:db/migration
     community-db-support-enabled: true
+meridian:
+  web:
+    cors:
+      allowed-origins: ${MERIDIAN_WEB_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+      allow-credentials: ${MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS:true}
 logging:
   level:
     com.meridian: DEBUG
@@ -1115,6 +1122,11 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
   flyway:
     enabled: false
+meridian:
+  web:
+    cors:
+      allowed-origins: ${MERIDIAN_WEB_CORS_ALLOWED_ORIGINS:}
+      allow-credentials: ${MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS:false}
 logging:
   level:
     com.meridian: INFO
@@ -1751,7 +1763,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
       <Card>
         <CardHeader><CardTitle>后端服务</CardTitle></CardHeader>
         <CardContent>
-          <p class="text-2xl font-semibold">Spring Boot 4.1.0</p>
+          <p class="text-2xl font-semibold">Spring Boot 4</p>
           <p class="mt-1 text-sm text-text-secondary">Maven 多模块</p>
         </CardContent>
       </Card>
@@ -1904,7 +1916,7 @@ onMounted(async () => {
       <Card>
         <CardHeader><CardTitle>后端服务</CardTitle></CardHeader>
         <CardContent>
-          <p class="text-2xl font-semibold">Spring Boot 4.1.0</p>
+          <p class="text-2xl font-semibold">Spring Boot 4</p>
           <p class="mt-1 text-sm text-text-secondary">Maven 多模块</p>
         </CardContent>
       </Card>
