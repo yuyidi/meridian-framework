@@ -1521,7 +1521,59 @@ const props = defineProps<{ class?: string }>();
 </template>
 ```
 
-Create similarly focused `CardHeader.vue`, `CardTitle.vue`, and `CardContent.vue` using Tailwind classes for padding, typography, and layout. Keep each component in its own file and export them from `src/components/ui/card/index.ts`.
+`CardHeader.vue`:
+
+```vue
+<script setup lang="ts">
+import { cn } from '@/lib/utils';
+const props = defineProps<{ class?: string }>();
+</script>
+
+<template>
+  <header :class="cn('flex items-start justify-between gap-4 p-5 pb-0', props.class)">
+    <slot />
+  </header>
+</template>
+```
+
+`CardTitle.vue`:
+
+```vue
+<script setup lang="ts">
+import { cn } from '@/lib/utils';
+const props = defineProps<{ class?: string }>();
+</script>
+
+<template>
+  <h2 :class="cn('text-base font-semibold tracking-tight', props.class)">
+    <slot />
+  </h2>
+</template>
+```
+
+`CardContent.vue`:
+
+```vue
+<script setup lang="ts">
+import { cn } from '@/lib/utils';
+const props = defineProps<{ class?: string }>();
+</script>
+
+<template>
+  <div :class="cn('p-5', props.class)">
+    <slot />
+  </div>
+</template>
+```
+
+`src/components/ui/card/index.ts`:
+
+```typescript
+export { default as Card } from './Card.vue';
+export { default as CardContent } from './CardContent.vue';
+export { default as CardHeader } from './CardHeader.vue';
+export { default as CardTitle } from './CardTitle.vue';
+```
 
 `Input.vue`:
 
@@ -1541,7 +1593,7 @@ defineEmits<{ 'update:modelValue': [value: string] }>();
 
 <template>
   <input
-    v-model="modelValue"
+    :value="modelValue"
     :type="type"
     :placeholder="placeholder"
     :required="required"
@@ -1621,7 +1673,48 @@ const form = reactive({ username: '', password: '' });
 </template>
 ```
 
-Create `WorkbenchPage.vue` with a page header, three cards for Spring Boot 3, Vue 3, and MySQL 8, using the Card primitives and Tailwind design tokens.
+`WorkbenchPage.vue`:
+
+```vue
+<script setup lang="ts">
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+</script>
+
+<template>
+  <div class="mx-auto max-w-6xl">
+    <div>
+      <h1 class="text-xl font-semibold tracking-tight">今日概览</h1>
+      <p class="mt-1 text-sm text-text-secondary">Meridian 工程骨架已准备完成，可进入后续认证与权限里程碑。</p>
+    </div>
+
+    <div class="mt-5 grid gap-4 md:grid-cols-3">
+      <Card>
+        <CardHeader><CardTitle>后端服务</CardTitle></CardHeader>
+        <CardContent>
+          <p class="text-2xl font-semibold">Spring Boot 3</p>
+          <p class="mt-1 text-sm text-text-secondary">Maven 多模块</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>前端工程</CardTitle></CardHeader>
+        <CardContent>
+          <p class="text-2xl font-semibold">Vue 3</p>
+          <p class="mt-1 text-sm text-text-secondary">专业工作台风格</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>数据层</CardTitle></CardHeader>
+        <CardContent>
+          <p class="text-2xl font-semibold">MySQL 8</p>
+          <p class="mt-1 text-sm text-text-secondary">Flyway 迁移</p>
+        </CardContent>
+      </Card>
+    </div>
+  </div>
+</template>
+```
 
 - [ ] **Step 5: Verify**
 
@@ -1719,7 +1812,71 @@ export async function getHealth(): Promise<HealthResponse> {
 
 - [ ] **Step 4: Update workbench**
 
-Add reactive `serviceStatus` and `serviceError`; call `getHealth()` in `onMounted`; add a fourth Card showing service status and `/api/health`; change grid to `md:grid-cols-4`; on error set `不可用`.
+Replace the Workbench script and page content with:
+
+```vue
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import { getHealth } from '@/api/health';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+
+const serviceStatus = ref('检测中');
+const serviceError = ref<string | null>(null);
+
+onMounted(async () => {
+  try {
+    serviceStatus.value = (await getHealth()).status;
+  } catch {
+    serviceStatus.value = '不可用';
+    serviceError.value = '后端服务暂时无法访问';
+  }
+});
+</script>
+
+<template>
+  <div class="mx-auto max-w-7xl">
+    <div>
+      <h1 class="text-xl font-semibold tracking-tight">今日概览</h1>
+      <p class="mt-1 text-sm text-text-secondary">Meridian 工程骨架已准备完成，可进入后续认证与权限里程碑。</p>
+    </div>
+
+    <div class="mt-5 grid gap-4 md:grid-cols-4">
+      <Card>
+        <CardHeader><CardTitle>后端服务</CardTitle></CardHeader>
+        <CardContent>
+          <p class="text-2xl font-semibold">Spring Boot 3</p>
+          <p class="mt-1 text-sm text-text-secondary">Maven 多模块</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>前端工程</CardTitle></CardHeader>
+        <CardContent>
+          <p class="text-2xl font-semibold">Vue 3</p>
+          <p class="mt-1 text-sm text-text-secondary">专业工作台风格</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>数据层</CardTitle></CardHeader>
+        <CardContent>
+          <p class="text-2xl font-semibold">MySQL 8</p>
+          <p class="mt-1 text-sm text-text-secondary">Flyway 迁移</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>服务状态</CardTitle></CardHeader>
+        <CardContent>
+          <p class="text-2xl font-semibold">{{ serviceStatus }}</p>
+          <p v-if="serviceError" class="mt-1 text-sm text-[var(--color-danger)]">{{ serviceError }}</p>
+          <p v-else class="mt-1 text-sm text-text-secondary">/api/health</p>
+        </CardContent>
+      </Card>
+    </div>
+  </div>
+</template>
+```
 
 - [ ] **Step 5: Verify**
 
