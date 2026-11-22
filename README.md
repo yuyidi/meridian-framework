@@ -42,3 +42,7 @@ pnpm dev
 make test
 make build
 ```
+
+## CI
+
+GitHub Actions executes backend Maven verification, frontend Vitest, TypeScript typecheck, and production build.
