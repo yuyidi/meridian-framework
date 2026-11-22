@@ -11,6 +11,10 @@
   </parent>
   <artifactId>meridian-server</artifactId>
   <name>Meridian Server</name>
+  <properties>
+    <!-- Docker Engine 29 rejects Docker-java's API 1.32 default used by Testcontainers 1.19.8. -->
+    <testcontainers.version>1.20.6</testcontainers.version>
+  </properties>
   <dependencies>
     <dependency>
       <groupId>com.meridian</groupId>
@@ -61,12 +65,27 @@
       <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>mysql</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
   <build>
     <plugins>
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <systemPropertyVariables>
+            <!-- Docker Java defaults to API 1.32; Docker Engine 29 requires at least 1.40. -->
+            <api.version>1.40</api.version>
+          </systemPropertyVariables>
+        </configuration>
       </plugin>
     </plugins>
   </build>
