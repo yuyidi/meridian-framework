@@ -290,7 +290,7 @@ git commit -m "chore: add Meridian local environment baseline"
 
 - [ ] **Step 2: Create module POMs**
 
-Every module uses this parent relationship:
+Platform and business modules use this parent relationship:
 
 ```xml
 <parent>
@@ -298,6 +298,17 @@ Every module uses this parent relationship:
   <artifactId>meridian-parent</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <relativePath>../../pom.xml</relativePath>
+</parent>
+```
+
+`backend/meridian-server/pom.xml` is one directory below the parent and uses:
+
+```xml
+<parent>
+  <groupId>com.meridian</groupId>
+  <artifactId>meridian-parent</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <relativePath>../pom.xml</relativePath>
 </parent>
 ```
 
@@ -560,6 +571,7 @@ import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.Result;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -567,9 +579,13 @@ class GlobalExceptionHandlerTest {
     private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
 
     @Test
-    void businessExceptionUsesErrorCode() {
+    void businessExceptionUsesErrorCodeAndRequestTraceId() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("traceId", "trace-1");
+
         Result<Void> result = handler.handleBusinessException(
-            new BusinessException(StandardErrorCode.AUTH_FORBIDDEN, "No permission"), "trace-1");
+            new BusinessException(StandardErrorCode.AUTH_FORBIDDEN, "No permission"), request);
+
         assertThat(result.getCode()).isEqualTo("AUTH_1003");
         assertThat(result.getMessage()).isEqualTo("No permission");
         assertThat(result.getTraceId()).isEqualTo("trace-1");
@@ -599,6 +615,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import jakarta.servlet.http.HttpServletRequest;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -606,21 +623,31 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public Result<Void> handleBusinessException(BusinessException ex, String traceId) {
-        return Result.failure(ex.getErrorCode(), ex.getMessage(), traceId);
+    public Result<Void> handleBusinessException(BusinessException ex, HttpServletRequest request) {
+        return Result.failure(ex.getErrorCode(), ex.getMessage(), traceId(request));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public Result<Void> handleValidation(MethodArgumentNotValidException ex, String traceId) {
-        return Result.failure(StandardErrorCode.COMMON_VALIDATION_ERROR, "Request validation failed", traceId);
+    public Result<Void> handleValidation(MethodArgumentNotValidException ex, HttpServletRequest request) {
+        return Result.failure(
+            StandardErrorCode.COMMON_VALIDATION_ERROR,
+            "Request validation failed",
+            traceId(request)
+        );
     }
 
     @ExceptionHandler(Exception.class)
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
-    public Result<Void> handleUnexpected(Exception ex, String traceId) {
+    public Result<Void> handleUnexpected(Exception ex, HttpServletRequest request) {
+        String traceId = traceId(request);
         log.error("Unhandled request error traceId={}", traceId, ex);
         return Result.failure(StandardErrorCode.COMMON_SYSTEM_ERROR, "System error", traceId);
+    }
+
+    private String traceId(HttpServletRequest request) {
+        Object traceId = request.getAttribute("traceId");
+        return traceId == null ? null : String.valueOf(traceId);
     }
 }
 ```
@@ -990,8 +1017,10 @@ package com.meridian.server;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 @SpringBootApplication(scanBasePackages = "com.meridian")
+@ConfigurationPropertiesScan(basePackages = "com.meridian")
 public class MeridianServerApplication {
     public static void main(String[] args) {
         SpringApplication.run(MeridianServerApplication.class, args);
@@ -1168,6 +1197,7 @@ git commit -m "feat: assemble runnable Meridian server"
     "@vue/test-utils": "^2.4.6",
     "jsdom": "^25.0.1",
     "tailwindcss": "^4.0.0",
+    "@types/node": "^22.10.1",
     "typescript": "~5.6.3",
     "vite": "^5.4.11",
     "vitest": "^2.1.5",
