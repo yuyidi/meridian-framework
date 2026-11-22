@@ -1,4 +1,4 @@
-# 企业级全栈开发框架设计
+# Meridian Framework 设计
 
 - 日期：2026-11-22
 - 状态：已确认
@@ -36,7 +36,61 @@
 
 这些能力可以在现有模块边界上演进，但不影响一期交付。
 
-## 2. 总体技术决策
+## 2. 命名与包名规范
+
+项目统一使用 Meridian 命名体系：
+
+| 类型 | 命名 |
+|---|---|
+| 产品名 | Meridian Framework |
+| 中文名 | Meridian 企业级开发框架 |
+| 仓库 / 目录名 | `meridian-framework` |
+| 数据库名 | `meridian_framework` |
+| Maven groupId | `com.meridian` |
+| Java 基础包 | `com.meridian` |
+| 后端启动模块 | `meridian-server` |
+| 前端应用名 | `meridian-web` |
+
+Maven 模块命名：
+
+```text
+meridian-platform-core
+meridian-platform-web
+meridian-platform-security
+meridian-platform-data
+meridian-platform-logging
+meridian-module-system
+meridian-module-auth
+meridian-server
+```
+
+Java 包结构：
+
+```text
+com.meridian
+├── platform
+│   ├── core
+│   ├── web
+│   ├── security
+│   ├── data
+│   └── logging
+├── modules
+│   ├── system
+│   └── auth
+└── server
+```
+
+命名规则：
+
+1. Maven `groupId` 统一使用 `com.meridian`。
+2. Java 基础包统一从 `com.meridian` 开始。
+3. 平台模块代码位于 `com.meridian.platform.*`。
+4. 业务模块代码位于 `com.meridian.modules.*`。
+5. 启动代码位于 `com.meridian.server`。
+6. 前端应用名使用 `meridian-web`，不把 Java 包名混入前端目录命名。
+7. 新模块必须先定义 Maven artifactId、Java 包名、API 前缀和数据表前缀，再开始实现。
+
+## 3. 总体技术决策
 
 | 领域 | 决策 |
 |---|---|
@@ -59,23 +113,23 @@
 | 本地依赖 | Docker Compose |
 | 测试 | JUnit、Mockito、Spring Boot Test、Testcontainers、Vitest、Playwright |
 
-## 3. 总体架构
+## 4. 总体架构
 
-### 3.1 工程结构
+### 4.1 工程结构
 
 ```text
-enterprise-framework/
+meridian-framework/
 ├── backend/
 │   ├── platform/
-│   │   ├── platform-core/          # 统一响应、异常、常量、工具、基础类
-│   │   ├── platform-web/           # Web 配置、参数校验、OpenAPI、全局异常
-│   │   ├── platform-security/      # Spring Security、JWT、登录上下文、权限注解
-│   │   ├── platform-data/          # MyBatis-Plus、数据源、分页、审计字段填充
-│   │   └── platform-logging/       # TraceId、请求日志、操作日志
+│   │   ├── meridian-platform-core/  # 统一响应、异常、常量、工具、基础类
+│   │   ├── meridian-platform-web/   # Web 配置、参数校验、OpenAPI、全局异常
+│   │   ├── meridian-platform-security/ Spring Security、JWT、登录上下文、权限注解
+│   │   ├── meridian-platform-data/   # MyBatis-Plus、数据源、分页、审计字段填充
+│   │   └── meridian-platform-logging/ TraceId、请求日志、操作日志
 │   ├── modules/
-│   │   ├── system-server/          # 用户、组织、角色、菜单、配置、日志
-│   │   └── auth-server/            # 登录、刷新令牌、退出、登录日志
-│   └── bootstrap/                  # Spring Boot 启动模块
+│   │   ├── meridian-module-system/   # 用户、组织、角色、菜单、配置、日志
+│   │   └── meridian-module-auth/     # 登录、刷新令牌、退出、登录日志
+│   └── meridian-server/            # Spring Boot 启动模块
 │
 ├── frontend/
 │   ├── src/
@@ -105,12 +159,12 @@ enterprise-framework/
 └── README.md
 ```
 
-### 3.2 后端架构原则
+### 4.2 后端架构原则
 
 后端采用单体模块化：
 
 ```text
-bootstrap
+meridian-server
    └── 组装 modules
          └── modules 使用 platform 能力
 ```
@@ -120,11 +174,11 @@ bootstrap
 1. `platform` 只提供技术能力，不包含业务逻辑、业务表或对业务模块的依赖。
 2. `modules` 提供业务能力。`system` 管系统数据，`auth` 管认证流程。
 3. 模块之间不能跨模块直接访问对方 Mapper；需要数据时通过明确的 Service API。
-4. `bootstrap` 保持薄启动层，只负责配置、扫描和组装。
+4. `meridian-server` 保持薄启动层，只负责配置、扫描和组装。
 5. 数据库结构由 Flyway 管理，禁止手工改库后不补迁移脚本。
 6. API 契约、错误结构和权限语义必须稳定，避免模板被复制后立刻产生分叉。
 
-### 3.3 前端架构原则
+### 4.3 前端架构原则
 
 前端采用专业工作台底座，而不是传统旧式后台模板：
 
@@ -145,11 +199,11 @@ AppShell
 5. `api` 统一请求、错误处理和类型。
 6. `stores` 只保存跨页面状态，页面内状态优先局部管理。
 
-## 4. 后端 MVP 设计
+## 5. 后端 MVP 设计
 
-### 4.1 platform 模块职责
+### 5.1 platform 模块职责
 
-#### platform-core
+#### meridian-platform-core
 
 - `Result<T>` 统一响应
 - `PageResult<T>` 分页响应
@@ -160,7 +214,7 @@ AppShell
 
 该模块尽量不依赖 Web、Security、MyBatis 等具体技术。
 
-#### platform-web
+#### meridian-platform-web
 
 - 全局异常处理
 - Jakarta Validation 配置
@@ -169,7 +223,7 @@ AppShell
 - SpringDoc OpenAPI 配置
 - API 文档分组
 
-#### platform-security
+#### meridian-platform-security
 
 - Spring Security 配置
 - JWT 生成、解析、校验
@@ -181,7 +235,7 @@ AppShell
 
 该模块提供机制，不包含用户表和登录业务。
 
-#### platform-data
+#### meridian-platform-data
 
 - MyBatis-Plus 配置
 - 分页插件
@@ -189,7 +243,7 @@ AppShell
 - 审计字段自动填充
 - Mapper 基类与数据访问规范
 
-#### platform-logging
+#### meridian-platform-logging
 
 - TraceId
 - 请求日志
@@ -199,7 +253,7 @@ AppShell
 
 一期只写数据库日志，不引入 ELK、SkyWalking 或 OpenTelemetry。
 
-### 4.2 auth 模块
+### 5.2 auth 模块
 
 接口：
 
@@ -241,7 +295,7 @@ BCrypt 校验密码
 - Refresh Token 只保存哈希，不保存明文。
 - 一期允许多端在线，不做单设备限制。
 
-### 4.3 system 模块
+### 5.3 system 模块
 
 #### 用户管理
 
@@ -307,7 +361,7 @@ GET /api/me/menus
 GET /api/me/permissions
 ```
 
-### 4.4 统一响应
+### 5.4 统一响应
 
 成功：
 
@@ -358,9 +412,9 @@ SYSTEM_2001    用户不存在
 SYSTEM_2002    角色已存在
 ```
 
-## 5. 前端 MVP 设计
+## 6. 前端 MVP 设计
 
-### 5.1 专业工作台设计语言
+### 6.1 专业工作台设计语言
 
 目标不是视觉炫技，而是长期可用的现代企业产品质感：
 
@@ -372,7 +426,7 @@ SYSTEM_2002    角色已存在
 - 状态表达明确
 - 避免传统后台的重色块、廉价渐变和老旧表格风格
 
-### 5.2 Design Tokens
+### 6.2 Design Tokens
 
 基础 token：
 
@@ -408,7 +462,7 @@ Info               提示
 超小标识：11-12px
 ```
 
-### 5.3 基础 UI 组件
+### 6.3 基础 UI 组件
 
 ```text
 components/ui/
@@ -430,7 +484,7 @@ components/ui/
 
 这些组件来自 shadcn-vue，源码保存在项目内，可按自有设计语言修改。
 
-### 5.4 企业业务组件
+### 6.4 企业业务组件
 
 ```text
 components/business/
@@ -449,7 +503,7 @@ components/business/
 └── PermissionControl.vue
 ```
 
-### 5.5 一期页面
+### 6.5 一期页面
 
 ```text
 /login                         登录页
@@ -469,7 +523,7 @@ components/business/
 
 工作台首页只做日常入口与系统摘要，不做数据分析大屏。
 
-### 5.6 动态路由与权限
+### 6.6 动态路由与权限
 
 静态路由：
 
@@ -506,7 +560,7 @@ componentKey -> Vue Component
 
 前端隐藏按钮只是体验优化，不是安全边界。
 
-### 5.7 API 层
+### 6.7 API 层
 
 ```text
 api/
@@ -534,7 +588,7 @@ api/
 - 网络错误给出明确提示
 - 统一解包 `Result<T>`
 
-### 5.8 状态管理
+### 6.8 状态管理
 
 ```text
 stores/
@@ -547,9 +601,9 @@ stores/
 
 `dict-store` 仅为后续字典能力预留，一期能为空。
 
-## 6. 数据模型
+## 7. 数据模型
 
-### 6.1 通用规范
+### 7.1 通用规范
 
 - 系统表使用 `sys_` 前缀。
 - 主键使用 `BIGINT`。
@@ -559,7 +613,7 @@ stores/
 - 时间使用 `DATETIME`，应用和连接明确时区。
 - 表名、字段名使用小写下划线。
 
-### 6.2 核心表
+### 7.2 核心表
 
 ```text
 sys_user              用户
@@ -574,7 +628,7 @@ sys_operation_log     操作日志
 sys_refresh_token     刷新令牌
 ```
 
-### 6.3 关键字段
+### 7.3 关键字段
 
 #### sys_user
 
@@ -686,7 +740,7 @@ ip
 
 日志表只允许插入和查询，不允许修改。
 
-### 6.4 关键事务
+### 7.4 关键事务
 
 必须使用事务：
 
@@ -703,9 +757,9 @@ ip
 
 日志写入失败只记录系统错误。
 
-## 7. 安全设计
+## 8. 安全设计
 
-### 7.1 密码与认证
+### 8.1 密码与认证
 
 - 密码使用 `BCryptPasswordEncoder`。
 - 默认策略：至少 8 位，包含字母和数字，禁止与用户名相同。
@@ -713,7 +767,7 @@ ip
 - 默认管理员初始密码来自环境变量或随机生成，禁止使用文档固定弱密码。
 - 内置超级管理员角色不可删除，内置管理员不可禁用。
 
-### 7.2 JWT
+### 8.2 JWT
 
 Access Token：
 
@@ -739,7 +793,7 @@ Refresh Token：HttpOnly + Secure + SameSite Cookie
 
 如一期为了部署简单先使用 Authorization Header，仍必须保证生产 HTTPS、不写日志、不进 URL，并在后续升级 Cookie 方案。
 
-### 7.3 接口权限
+### 8.3 接口权限
 
 - 所有业务接口默认要求认证。
 - 登录、健康检查和文档接口显式放行。
@@ -747,7 +801,7 @@ Refresh Token：HttpOnly + Secure + SameSite Cookie
 - 前端隐藏按钮不是安全边界。
 - 超级管理员通过角色标识识别，不硬编码用户名。
 
-### 7.4 越权防护
+### 8.4 越权防护
 
 删除、禁用、重置密码等操作除了检查权限编码，还必须校验资源状态和保护规则：
 
@@ -757,7 +811,7 @@ Refresh Token：HttpOnly + Secure + SameSite Cookie
 - 删除组织前检查子组织和归属用户
 - 删除角色和菜单前处理关联数据
 
-### 7.5 CORS、Header 与注入防护
+### 8.5 CORS、Header 与注入防护
 
 - 生产 CORS 只允许配置域名，禁止 `*` 与 `allowCredentials(true)` 组合。
 - 无状态 JWT API 可关闭传统 Session CSRF；如果 Refresh Token 使用 Cookie，必须评估 SameSite 或自定义 Header 防护。
@@ -766,7 +820,7 @@ Refresh Token：HttpOnly + Secure + SameSite Cookie
 - 默认使用 Vue 安全插值，禁止 `v-html` 渲染用户输入。
 - 分页大小、JSON 请求体和参数长度必须限制。
 
-### 7.6 日志脱敏
+### 8.6 日志脱敏
 
 禁止输出：
 
@@ -784,7 +838,7 @@ secret
 
 手机号和邮箱在列表页默认脱敏，详情页按权限展示。
 
-### 7.7 密钥管理
+### 8.7 密钥管理
 
 - JWT 密钥通过 `APP_SECURITY_JWT_SECRET` 环境变量注入。
 - 生产环境禁止默认密钥。
@@ -792,9 +846,9 @@ secret
 - `.env.example` 只提供占位符。
 - 后续可演进为非对称密钥、Vault、KMS 或外部身份系统。
 
-## 8. 测试与质量保障
+## 9. 测试与质量保障
 
-### 8.1 后端
+### 9.1 后端
 
 使用：
 
@@ -822,7 +876,7 @@ Checkstyle
 
 集成测试使用真实 MySQL 容器，不使用 H2 模拟 MySQL。
 
-### 8.2 前端
+### 9.2 前端
 
 使用：
 
@@ -861,13 +915,13 @@ Playwright 必须覆盖：
 直接访问 /system/users 时进入 403
 ```
 
-### 8.3 覆盖率与 CI
+### 9.3 覆盖率与 CI
 
 基础目标：
 
 ```text
 后端整体：70%+
-platform-core / platform-security：80%+
+meridian-platform-core / meridian-platform-security：80%+
 前端权限与工具逻辑：80%+
 ```
 
@@ -886,9 +940,9 @@ OpenAPI 导出校验
 Playwright 冒烟测试
 ```
 
-## 9. 本地开发、构建与部署
+## 10. 本地开发、构建与部署
 
-### 9.1 本地依赖
+### 10.1 本地依赖
 
 开发者需要：
 
@@ -912,12 +966,12 @@ make build
 make clean
 ```
 
-### 9.2 数据库
+### 10.2 数据库
 
 本地数据库：
 
 ```text
-名称：enterprise_framework
+名称：meridian_framework
 字符集：utf8mb4
 排序：utf8mb4_0900_ai_ci
 时区：Asia/Shanghai
@@ -930,13 +984,13 @@ dev / test：自动迁移
 prod：默认关闭，由发布流程显式执行
 ```
 
-### 9.3 启动与构建
+### 10.3 启动与构建
 
 后端：
 
 ```bash
 cd backend
-./mvnw spring-boot:run -pl bootstrap
+./mvnw spring-boot:run -pl meridian-server
 ```
 
 前端：
@@ -968,7 +1022,7 @@ Vite 代理 `/api` 到后端。
 pnpm build
 ```
 
-### 9.4 Docker 与部署
+### 10.4 Docker 与部署
 
 提供：
 
@@ -989,7 +1043,7 @@ frontend/dist -> Nginx
 
 后端只开放 `/actuator/health`，不暴露完整 Actuator。
 
-### 9.5 配置与日志
+### 10.5 配置与日志
 
 配置文件：
 
@@ -1012,7 +1066,7 @@ CORS_ALLOWED_ORIGINS
 
 日志包含 TraceId。生产日志使用 JSON。一期不强制接入 ELK / Loki，但为后续接入保留结构。
 
-## 10. 实施路线图
+## 11. 实施路线图
 
 ### 里程碑一：工程骨架
 
@@ -1100,7 +1154,7 @@ Refresh Token 旋转
 新成员可按文档启动项目
 ```
 
-## 11. 一期完成定义
+## 12. 一期完成定义
 
 一期在以下条件全部满足时完成：
 
@@ -1119,7 +1173,7 @@ Refresh Token 旋转
 12. 架构与开发规范文档完成
 ```
 
-## 12. 后续演进
+## 13. 后续演进
 
 ### 工程效率
 
