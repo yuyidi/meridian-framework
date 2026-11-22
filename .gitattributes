@@ -1,0 +1,2 @@
+# Keep Windows wrapper checkout behavior while storing normalized text in Git.
+backend/mvnw.cmd text eol=crlf
