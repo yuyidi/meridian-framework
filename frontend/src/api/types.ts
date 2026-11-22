@@ -6,6 +6,6 @@ export interface HealthResponse {
 export interface ApiResult<T> {
   code: string | number;
   message: string;
-  data: T;
+  data: T | null;
   traceId?: string | null;
 }

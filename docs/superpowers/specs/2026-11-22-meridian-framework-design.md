@@ -96,10 +96,11 @@ com.meridian
 |---|---|
 | 工程组织 | Monorepo 模板工程 |
 | 后端语言 | Java 17+ |
-| 后端框架 | Spring Boot 3 |
+| 后端框架 | Spring Boot 4.1.0 |
+| API 文档 | SpringDoc OpenAPI 3.1.1 |
 | 后端构建 | Maven 多模块 |
 | 数据库 | MySQL 8 |
-| ORM | MyBatis-Plus |
+| ORM | MyBatis-Plus 3.5.17 / Boot 4 starter |
 | 数据迁移 | Flyway |
 | 连接池 | HikariCP |
 | 安全 | Spring Security + JWT + RBAC |
@@ -948,13 +949,13 @@ Playwright 冒烟测试
 
 ```text
 JDK 17+
-Node.js 20+
-pnpm
+Node.js 22 LTS
+pnpm 9.9.0
 Docker
 Git
 ```
 
-统一命令：
+统一命令中，`make db-up` 使用 `docker compose up --wait mysql` 等待健康检查：
 
 ```bash
 make setup
@@ -972,26 +973,31 @@ make clean
 
 ```text
 名称：meridian_framework
+主机端口：默认 33061（容器端口仍为 3306）
 字符集：utf8mb4
 排序：utf8mb4_0900_ai_ci
 时区：Asia/Shanghai
 ```
 
+已初始化的 MySQL 数据卷不会自动改写既有账号密码；本地修改凭据时必须同步更新账号或重建开发数据卷。
+
 Flyway 策略：
 
 ```text
-dev / test：自动迁移
-prod：默认关闭，由发布流程显式执行
+base：默认关闭，不包含本地数据源默认值
+dev：使用本地默认值并自动迁移；Testcontainers 集成测试显式开启迁移
+prod：要求环境变量提供数据源并关闭迁移；发布流程显式执行迁移
 ```
 
 ### 10.3 启动与构建
 
-后端：
+后端（推荐）：
 
 ```bash
-cd backend
-./mvnw spring-boot:run -pl meridian-server
+make backend
 ```
+
+该命令导出根目录 `.env`，先执行 `./mvnw -DskipTests install`，再执行 `./mvnw spring-boot:run -pl meridian-server`。
 
 前端：
 
@@ -1057,11 +1063,18 @@ application-prod.yml
 环境变量：
 
 ```text
-DATABASE_URL
-DATABASE_USERNAME
-DATABASE_PASSWORD
+MYSQL_HOST
+MYSQL_PORT
+MYSQL_DATABASE
+MYSQL_USER
+MYSQL_PASSWORD
+MYSQL_ROOT_PASSWORD
+SPRING_DATASOURCE_URL
+SPRING_DATASOURCE_USERNAME
+SPRING_DATASOURCE_PASSWORD
 APP_SECURITY_JWT_SECRET
-CORS_ALLOWED_ORIGINS
+MERIDIAN_WEB_CORS_ALLOWED_ORIGINS
+MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS
 ```
 
 日志包含 TraceId。生产日志使用 JSON。一期不强制接入 ELK / Loki，但为后续接入保留结构。

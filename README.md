@@ -9,18 +9,33 @@ Meridian Framework 是一套企业级全栈开发模板。一期目标是提供�
 ## 环境要求
 
 - JDK 17+
-- Node.js 20+
-- pnpm 9+
+- Node.js 22 LTS
+- pnpm 9.9.0（由 `frontend/package.json` 的 `packageManager` 锁定）
 - Docker
 - Make
 
-## 启动
+## 本地配置
+
+首次启动先复制示例配置，再按需修改：
 
 ```bash
 cp .env.example .env
-make db-up
-cd backend && ./mvnw spring-boot:run -pl meridian-server
 ```
+
+`.env` 驱动 Docker Compose 和 Spring `dev` 配置，包括数据库主机、端口（默认 `33061`，避免与本机 MySQL `3306` 冲突）、名称、用户、密码、root 密码与 CORS 配置。示例值仅用于本地开发，不能用于生产。
+
+注意：MySQL 首次创建数据卷时写入账号。若之后修改本地密码，需要同步修改 MySQL 账号，或仅清空开发数据卷后重新初始化。
+
+## 启动
+
+推荐从仓库根目录执行：
+
+```bash
+make db-up
+make backend
+```
+
+`make db-up` 使用 `docker compose up --wait mysql`，会等待 MySQL 健康检查通过后才返回。`make backend` 会导出根目录 `.env`，先用 `./mvnw -DskipTests install` 安装全部 Maven 模块，再用 `./mvnw spring-boot:run -pl meridian-server` 启动服务。
 
 另开终端：
 
@@ -36,13 +51,22 @@ pnpm dev
 - 后端健康检查：http://localhost:8080/actuator/health
 - API 文档：http://localhost:8080/swagger-ui.html
 
+## 配置与迁移
+
+- 基础 `application.yml` 不包含本地数据库凭据，并默认关闭 Flyway。
+- `dev` profile 使用 `.env` 可覆盖的本地默认值，并自动执行 Flyway 迁移。
+- 集成测试显式开启 Flyway，并使用 Testcontainers MySQL。
+- `prod` profile 要求所有数据源值来自环境变量，并关闭 Flyway；发布流程必须显式执行迁移。
+
 ## 验证
 
 ```bash
-make test
-make build
+docker compose config --quiet
+cd backend && ./mvnw verify
+cd ../frontend && pnpm install --frozen-lockfile && pnpm test && pnpm typecheck && pnpm build
+cd .. && git diff --check
 ```
 
 ## CI
 
-GitHub Actions executes backend Maven verification, frontend Vitest, TypeScript typecheck, and production build.
+GitHub Actions 使用 Java 17、Node 22 和 pnpm 9.9.0，执行后端 Maven verification、前端 Vitest、TypeScript typecheck 和 production build。

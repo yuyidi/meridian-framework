@@ -27,7 +27,7 @@ onMounted(async () => {
       <Card>
         <CardHeader><CardTitle>后端服务</CardTitle></CardHeader>
         <CardContent>
-          <p class="text-2xl font-semibold">Spring Boot 3</p>
+          <p class="text-2xl font-semibold">Spring Boot 4.1.0</p>
           <p class="mt-1 text-sm text-text-secondary">Maven 多模块</p>
         </CardContent>
       </Card>

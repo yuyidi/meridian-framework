@@ -10,13 +10,16 @@ setup:
 	cd $(FRONTEND_DIR) && pnpm install
 
 db-up:
-	docker compose up -d mysql
+	docker compose up --wait mysql
 
 db-down:
 	docker compose stop mysql
 
 backend:
-	cd $(BACKEND_DIR) && ./mvnw spring-boot:run -pl meridian-server
+	@test -f .env || cp .env.example .env
+	@set -a; . ./.env; set +a; \
+	export SPRING_PROFILES_ACTIVE="$${SPRING_PROFILES_ACTIVE:-dev}"; \
+	cd $(BACKEND_DIR) && ./mvnw -DskipTests install && ./mvnw spring-boot:run -pl meridian-server
 
 frontend:
 	cd $(FRONTEND_DIR) && pnpm dev

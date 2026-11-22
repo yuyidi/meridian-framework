@@ -6,9 +6,11 @@
 
 **Architecture:** The repository is one template project. The backend is a Maven multi-module Spring Boot application with `platform`, `module`, and `server` boundaries. The frontend is a Vue 3 + TypeScript + Tailwind application using a shadcn-vue-compatible component layer. The first vertical slice proves compilation, database initialization, health access, and frontend-to-backend communication.
 
-**Tech Stack:** Java 17, Spring Boot 3, Maven, MySQL 8, Flyway, MyBatis-Plus, Vue 3, TypeScript, Vite, Tailwind CSS 4, shadcn-vue conventions, Reka UI, Pinia, Vue Router, Vitest, Docker Compose, GitHub Actions.
+**Tech Stack:** Java 17, Spring Boot 4.1.0, Maven, MySQL 8, Flyway, MyBatis-Plus, Vue 3, TypeScript, Vite, Tailwind CSS 4, shadcn-vue conventions, Reka UI, Pinia, Vue Router, Vitest, Docker Compose, GitHub Actions.
 
 **Spec:** `docs/superpowers/specs/2026-11-22-meridian-framework-design.md`
+
+> **Final-review correction (authoritative):** the implementation uses Java 17, Spring Boot 4.1.0, SpringDoc OpenAPI 3.1.1, MyBatis-Plus 3.5.17 via `mybatis-plus-spring-boot4-starter` (plus the 3.5.17 JSQLParser module), Node.js 22 LTS, and pnpm 9.9.0. `make backend` exports root `.env`, installs the full Maven reactor, then starts `meridian-server`; `make db-up` waits for MySQL health. Base configuration contains no local credentials and disables Flyway; dev/test own automatic/explicit migration behavior; production disables Flyway and requires environment datasource values.
 
 ## Global Constraints
 
@@ -80,13 +82,14 @@ Create `.env.example`:
 
 ```dotenv
 MYSQL_HOST=127.0.0.1
-MYSQL_PORT=3306
+MYSQL_PORT=33061
 MYSQL_DATABASE=meridian_framework
 MYSQL_USER=meridian
 MYSQL_PASSWORD=meridian_local_password
-SPRING_DATASOURCE_URL=jdbc:mysql://127.0.0.1:3306/meridian_framework?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
-SPRING_DATASOURCE_USERNAME=meridian
-SPRING_DATASOURCE_PASSWORD=meridian_local_password
+MYSQL_ROOT_PASSWORD=meridian_local_root_password
+SPRING_PROFILES_ACTIVE=dev
+MERIDIAN_WEB_CORS_ALLOWED_ORIGINS=http://localhost:5173
+MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS=true
 APP_SECURITY_JWT_SECRET=change-this-secret-before-any-real-deployment
 ```
 
@@ -102,23 +105,25 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
       - --default-time-zone=+08:00
     environment:
-      MYSQL_ROOT_PASSWORD: meridian_local_root_password
-      MYSQL_DATABASE: meridian_framework
-      MYSQL_USER: meridian
-      MYSQL_PASSWORD: meridian_local_password
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-meridian_local_root_password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-meridian_framework}
+      MYSQL_USER: ${MYSQL_USER:-meridian}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-meridian_local_password}
       TZ: Asia/Shanghai
     ports:
-      - "3306:3306"
+      - "${MYSQL_PORT:-33061}:3306"
     volumes:
       - meridian-mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-umeridian", "-pmeridian_local_password"]
+      test: ["CMD-SHELL", "mysql --protocol=tcp -h 127.0.0.1 -u\"$$MYSQL_USER\" -p\"$$MYSQL_PASSWORD\" -e \"SELECT 1\""]
       interval: 5s
       timeout: 5s
       retries: 20
+      start_period: 10s
 volumes:
   meridian-mysql-data:
 ```
+
 
 Create `Makefile`:
 
@@ -135,13 +140,16 @@ setup:
 	cd $(FRONTEND_DIR) && pnpm install
 
 db-up:
-	docker compose up -d mysql
+	docker compose up --wait mysql
 
 db-down:
 	docker compose stop mysql
 
 backend:
-	cd $(BACKEND_DIR) && ./mvnw spring-boot:run -pl meridian-server
+	@test -f .env || cp .env.example .env
+	@set -a; . ./.env; set +a; \
+	export SPRING_PROFILES_ACTIVE="$${SPRING_PROFILES_ACTIVE:-dev}"; \
+	cd $(BACKEND_DIR) && ./mvnw -DskipTests install && ./mvnw spring-boot:run -pl meridian-server
 
 frontend:
 	cd $(FRONTEND_DIR) && pnpm dev
@@ -159,6 +167,7 @@ clean:
 	rm -rf $(FRONTEND_DIR)/dist $(FRONTEND_DIR)/coverage
 ```
 
+
 Create `README.md`:
 
 ```markdown
@@ -173,8 +182,8 @@ Meridian Framework 是一套企业级全栈开发模板。一期目标是提供�
 ## 环境要求
 
 - JDK 17+
-- Node.js 20+
-- pnpm 9+
+- Node.js 22 LTS
+- pnpm 9.9.0
 - Docker
 - Make
 
@@ -183,7 +192,7 @@ Meridian Framework 是一套企业级全栈开发模板。一期目标是提供�
 ```bash
 cp .env.example .env
 make db-up
-cd backend && ./mvnw spring-boot:run -pl meridian-server
+make backend
 ```
 
 另开终端：
@@ -247,7 +256,7 @@ git commit -m "chore: add Meridian local environment baseline"
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>3.3.5</version>
+    <version>4.1.0</version>
     <relativePath/>
   </parent>
   <groupId>com.meridian</groupId>
@@ -268,14 +277,14 @@ git commit -m "chore: add Meridian local environment baseline"
   <properties>
     <java.version>17</java.version>
     <maven.compiler.release>17</maven.compiler.release>
-    <mybatis-plus.version>3.5.7</mybatis-plus.version>
-    <springdoc.version>2.6.0</springdoc.version>
+    <mybatis-plus.version>3.5.17</mybatis-plus.version>
+    <springdoc.version>3.1.1</springdoc.version>
   </properties>
   <dependencyManagement>
     <dependencies>
       <dependency>
         <groupId>com.baomidou</groupId>
-        <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+        <artifactId>mybatis-plus-spring-boot4-starter</artifactId>
         <version>${mybatis-plus.version}</version>
       </dependency>
       <dependency>
@@ -979,7 +988,7 @@ git commit -m "feat: add Meridian initial schema"
 - Create: `meridian-server/.../MeridianServerApplication.java`
 - Create: `meridian-server/.../health/HealthController.java`
 - Create: `meridian-server/.../health/HealthResponse.java`
-- Create: `application.yml`, `application-dev.yml`
+- Create: `application.yml`, `application-dev.yml`, `application-prod.yml`
 - Test: `HealthControllerTest.java`, `MeridianServerApplicationTests.java`
 
 **Interfaces:**
@@ -1058,16 +1067,8 @@ public class HealthController {
 spring:
   application:
     name: meridian-framework
-  profiles:
-    active: ${SPRING_PROFILES_ACTIVE:dev}
-  datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://127.0.0.1:3306/meridian_framework?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
-    username: ${SPRING_DATASOURCE_USERNAME:meridian}
-    password: ${SPRING_DATASOURCE_PASSWORD:meridian_local_password}
-    driver-class-name: com.mysql.cj.jdbc.Driver
   flyway:
-    enabled: true
-    locations: classpath:db/migration
+    enabled: false
 server:
   port: 8080
 management:
@@ -1081,16 +1082,45 @@ springdoc:
 meridian:
   web:
     cors:
-      allowed-origins: http://localhost:5173
+      allowed-origins: ${MERIDIAN_WEB_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+      allow-credentials: ${MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS:true}
 ```
 
 `application-dev.yml`:
 
 ```yaml
+spring:
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:33061}/${MYSQL_DATABASE:meridian_framework}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: ${MYSQL_USER:meridian}
+    password: ${MYSQL_PASSWORD:meridian_local_password}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    community-db-support-enabled: true
 logging:
   level:
     com.meridian: DEBUG
 ```
+
+`application-prod.yml`:
+
+```yaml
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: false
+logging:
+  level:
+    com.meridian: INFO
+```
+
+Integration tests activate `dev`, set Testcontainers datasource properties, and explicitly set `spring.flyway.enabled=true` and `spring.flyway.community-db-support-enabled=true`.
 
 - [ ] **Step 4: Add Testcontainers integration test**
 
@@ -1721,7 +1751,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
       <Card>
         <CardHeader><CardTitle>后端服务</CardTitle></CardHeader>
         <CardContent>
-          <p class="text-2xl font-semibold">Spring Boot 3</p>
+          <p class="text-2xl font-semibold">Spring Boot 4.1.0</p>
           <p class="mt-1 text-sm text-text-secondary">Maven 多模块</p>
         </CardContent>
       </Card>
@@ -1874,7 +1904,7 @@ onMounted(async () => {
       <Card>
         <CardHeader><CardTitle>后端服务</CardTitle></CardHeader>
         <CardContent>
-          <p class="text-2xl font-semibold">Spring Boot 3</p>
+          <p class="text-2xl font-semibold">Spring Boot 4.1.0</p>
           <p class="mt-1 text-sm text-text-secondary">Maven 多模块</p>
         </CardContent>
       </Card>
@@ -1958,10 +1988,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 9.9.0
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Install
@@ -1991,7 +2021,7 @@ GitHub Actions executes backend Maven verification, frontend Vitest, TypeScript 
 - [ ] **Step 3: Run full verification**
 
 ```bash
-docker compose up -d mysql
+docker compose up --wait mysql
 cd backend && ./mvnw verify
 cd ../frontend && pnpm install --frozen-lockfile && pnpm test && pnpm typecheck && pnpm build
 cd .. && git diff --check
