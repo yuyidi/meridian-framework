@@ -1,3 +1,22 @@
+.env
+.env.local
+.env.*.local
+backend/**/target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+node_modules/
+frontend/dist/
+frontend/coverage/
+coverage/
+jacoco.exec
+.idea/
+.vscode/
+*.iml
+.DS_Store
+logs/
+*.log
 
+# local workspaces
 .worktrees/
 .superpowers/

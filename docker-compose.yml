@@ -1,0 +1,25 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: meridian-mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+08:00
+    environment:
+      MYSQL_ROOT_PASSWORD: meridian_local_root_password
+      MYSQL_DATABASE: meridian_framework
+      MYSQL_USER: meridian
+      MYSQL_PASSWORD: meridian_local_password
+      TZ: Asia/Shanghai
+    ports:
+      - "3306:3306"
+    volumes:
+      - meridian-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-umeridian", "-pmeridian_local_password"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  meridian-mysql-data:
