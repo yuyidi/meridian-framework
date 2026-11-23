@@ -6,7 +6,9 @@ import com.meridian.platform.security.permission.PermissionProvider;
 
 import java.util.List;
 import java.util.Set;
+import org.springframework.stereotype.Service;
 
+@Service
 public class SystemPermissionService implements PermissionProvider {
 
     private static final String SUPER_ADMIN_ROLE = "SUPER_ADMIN";

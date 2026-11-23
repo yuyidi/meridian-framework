@@ -184,7 +184,7 @@ public class AuthService {
 
     private UserSummary userSummary(AuthUser user) {
         return new UserSummary(
-                user.id(),
+                String.valueOf(user.id()),
                 user.username(),
                 user.nickname(),
                 permissionProvider.loadRoleCodes(user.id())
@@ -202,7 +202,7 @@ public class AuthService {
     private record TransactionResult<T, S>(T value, S sidecar) {}
 
     private BusinessException invalidCredentials() {
-        return new BusinessException(AuthErrorCode.INVALID_CREDENTIALS, "Invalid username or password", 401);
+        return new BusinessException(AuthErrorCode.INVALID_CREDENTIALS, "Invalid username or password", 400);
     }
 
     private BusinessException userDisabled() {

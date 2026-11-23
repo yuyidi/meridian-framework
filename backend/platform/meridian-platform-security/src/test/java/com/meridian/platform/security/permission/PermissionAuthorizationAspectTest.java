@@ -8,6 +8,7 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -49,6 +50,21 @@ class PermissionAuthorizationAspectTest {
 
     @Test
     void rejectsUnauthenticatedRequest() {
+        Throwable exception = catchThrowable(() -> service().profile());
+
+        assertThat(exception).isInstanceOf(BusinessException.class);
+        assertThat(((BusinessException) exception).getErrorCode())
+                .isEqualTo(StandardErrorCode.AUTH_UNAUTHORIZED);
+    }
+
+    @Test
+    void rejectsAuthenticationThatIsNotAMeridianToken() {
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                "admin", "credentials", List.of(new SimpleGrantedAuthority("profile:view"))
+        ));
+        SecurityContextHolder.setContext(context);
+
         Throwable exception = catchThrowable(() -> service().profile());
 
         assertThat(exception).isInstanceOf(BusinessException.class);

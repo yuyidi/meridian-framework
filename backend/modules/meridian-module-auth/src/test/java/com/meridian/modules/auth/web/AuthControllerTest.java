@@ -26,7 +26,7 @@ class AuthControllerTest {
     @Test
     void controllerExposesRequiredEndpointMethodsAndDelegatesToAuthService() {
         when(authService.login(any(LoginRequest.class), any(), any())).thenReturn(new LoginResponse(
-                "access", 7200, new UserSummary(1L, "admin", "Administrator", Set.of("SUPER_ADMIN"))
+                "access", 7200, new UserSummary("1", "admin", "Administrator", Set.of("SUPER_ADMIN"))
         ));
 
         Result<LoginResponse> login = controller.login(

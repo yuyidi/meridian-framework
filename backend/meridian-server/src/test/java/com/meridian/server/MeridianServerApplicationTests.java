@@ -23,7 +23,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
     "spring.flyway.enabled=true",
-    "spring.flyway.community-db-support-enabled=true"
+    "spring.flyway.community-db-support-enabled=true",
+        "meridian.security.initial-admin.enabled=false"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")

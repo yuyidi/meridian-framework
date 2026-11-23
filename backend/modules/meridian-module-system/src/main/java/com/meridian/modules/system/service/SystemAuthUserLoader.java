@@ -6,7 +6,9 @@ import com.meridian.platform.security.user.AuthUser;
 import com.meridian.platform.security.user.AuthUserLoader;
 
 import java.util.Optional;
+import org.springframework.stereotype.Service;
 
+@Service
 public class SystemAuthUserLoader implements AuthUserLoader {
 
     private final SysUserMapper userMapper;

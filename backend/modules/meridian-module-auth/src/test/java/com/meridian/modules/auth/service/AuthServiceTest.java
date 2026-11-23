@@ -109,7 +109,7 @@ class AuthServiceTest {
 
         assertThat(result.accessToken()).isEqualTo("access-token");
         assertThat(result.expiresIn()).isEqualTo(7200L);
-        assertThat(result.user().id()).isEqualTo(1L);
+        assertThat(result.user().id()).isEqualTo("1");
         assertThat(result.user().username()).isEqualTo("admin");
         assertThat(result.user().nickname()).isEqualTo("Administrator");
         assertThat(result.user().roles()).containsExactly("SUPER_ADMIN");
@@ -207,7 +207,7 @@ class AuthServiceTest {
 
         assertThat(result.accessToken()).isEqualTo("new-access-token");
         assertThat(result.expiresIn()).isEqualTo(7200L);
-        assertThat(result.user().id()).isEqualTo(1L);
+        assertThat(result.user().id()).isEqualTo("1");
         assertThat(response.getHeader("Set-Cookie")).contains(COOKIE_NAME);
         assertThat(result.user().username()).isEqualTo("admin");
         verify(userLoader, never()).findActiveById(any());
