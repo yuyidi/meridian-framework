@@ -9,3 +9,38 @@ export interface ApiResult<T> {
   data: T | null;
   traceId?: string | null;
 }
+
+export interface TokenUser {
+  id: string;
+  username: string;
+  nickname: string;
+  roles: string[];
+}
+
+export interface LoginResponse {
+  accessToken: string;
+  expiresIn: number;
+  user: TokenUser;
+}
+
+export type RefreshResponse = LoginResponse;
+
+export interface ProfileResponse {
+  id: string;
+  username: string;
+  nickname: string;
+  roles: string[];
+}
+
+export interface MenuNode {
+  id: string;
+  parentId: string | null;
+  name: string;
+  type: number;
+  routePath: string;
+  componentKey: string;
+  icon: string | null;
+  sort: number;
+  visible: boolean;
+  children: MenuNode[];
+}
