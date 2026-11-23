@@ -345,6 +345,11 @@ In `backend/modules/meridian-module-system/pom.xml`, add:
 
 ```xml
 <dependency>
+  <groupId>com.meridian</groupId>
+  <artifactId>meridian-platform-security</artifactId>
+  <version>${project.version}</version>
+</dependency>
+<dependency>
   <groupId>org.springframework.boot</groupId>
   <artifactId>spring-boot-starter</artifactId>
 </dependency>
@@ -485,7 +490,6 @@ package com.meridian.platform.security.jwt;
 
 import com.meridian.platform.security.config.JwtProperties;
 import java.time.Duration;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jwt.Jwt;
 
@@ -613,7 +617,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
@@ -669,12 +673,6 @@ public class JwtTokenService {
 
     public record IssuedToken(String value, Instant expiresAt) {}
 }
-```
-
-Add the missing `JwtClaimsSet` import explicitly in the real file:
-
-```java
-import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 ```
 
 `TokenHasher.java`:
@@ -839,8 +837,13 @@ Use MyBatis-Plus mocked mapper calls where SQL behavior is covered later by the 
 ```java
 package com.meridian.modules.system.service;
 
+import com.meridian.modules.system.entity.SysUserEntity;
+import com.meridian.modules.system.mapper.SysUserMapper;
 import com.meridian.platform.security.user.AuthUser;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -849,35 +852,93 @@ class SystemAuthUserLoaderTest {
     @Test
     void activeUserMapsToSecurityAuthUser() {
         SysUserMapper mapper = Mockito.mock(SysUserMapper.class);
+        Mockito.when(mapper.selectActiveOrDisabledByUsername("admin"))
+                .thenReturn(user(1));
+
+        SystemAuthUserLoader loader = new SystemAuthUserLoader(mapper);
+
+        Optional<AuthUser> result = loader.findByUsername("admin");
+
+        assertThat(result).isPresent();
+        assertThat(result.orElseThrow().id()).isEqualTo(1L);
+        assertThat(result.orElseThrow().username()).isEqualTo("admin");
+        assertThat(result.orElseThrow().enabled()).isTrue();
+    }
+
+    @Test
+    void findActiveByIdRejectsDisabledUser() {
+        SysUserMapper mapper = Mockito.mock(SysUserMapper.class);
+        SysUserEntity disabled = user(1);
+        disabled.setStatus(0);
+        Mockito.when(mapper.selectAnyStatusById(1L)).thenReturn(disabled);
+
+        assertThat(new SystemAuthUserLoader(mapper).findActiveById(1L)).isEmpty();
+    }
+
+    private SysUserEntity user(long id) {
         SysUserEntity entity = new SysUserEntity();
-        entity.setId(1L);
+        entity.setId(id);
         entity.setUsername("admin");
         entity.setPasswordHash("hash");
         entity.setNickname("Administrator");
         entity.setStatus(1);
-        Mockito.when(mapper.selectOne(Mockito.any())).thenReturn(entity);
-
-        SystemAuthUserLoader loader = new SystemAuthUserLoader(mapper);
-
-        assertThat(loader.findByUsername("admin")).isPresent();
-        AuthUser user = loader.findByUsername("admin").orElseThrow();
-        assertThat(user.id()).isEqualTo(1L);
-        assertThat(user.enabled()).isTrue();
+        return entity;
     }
 }
 ```
 
-Complete the test with real imports and assert disabled users are rejected by `findActiveById`.
+Create `SystemPermissionServiceTest` with three tests:
 
-`SystemPermissionServiceTest` must verify:
-- super admin receives every enabled menu permission;
-- normal user receives role-menu permissions;
-- role codes exclude disabled and deleted roles.
+```java
+@Test
+void superAdminLoadsEveryEnabledPermission() {
+    Mockito.when(menuMapper.selectAllPermissions()).thenReturn(List.of("profile:view"));
+    Mockito.when(roleMapper.selectRoleCodes(1L)).thenReturn(List.of("SUPER_ADMIN"));
 
-`SystemMenuServiceTest` must verify:
-- flat menus become a tree;
-- child sorting uses `sort`, then `id`;
-- invisible or disabled menus are filtered by mapper/query assumptions.
+    assertThat(service.loadPermissions(1L)).containsExactly("profile:view");
+    assertThat(service.isSuperAdmin(1L)).isTrue();
+}
+```
+
+```java
+@Test
+void normalUserLoadsOnlyAuthorizedPermissions() {
+    Mockito.when(roleMapper.selectRoleCodes(2L)).thenReturn(List.of("USER"));
+    Mockito.when(menuMapper.selectUserPermissions(2L)).thenReturn(List.of("profile:view"));
+
+    assertThat(service.loadPermissions(2L)).containsExactly("profile:view");
+    assertThat(service.isSuperAdmin(2L)).isFalse();
+}
+```
+
+```java
+@Test
+void roleCodesComeFromRoleQuery() {
+    Mockito.when(roleMapper.selectRoleCodes(2L)).thenReturn(List.of("USER"));
+
+    assertThat(service.loadRoleCodes(2L)).containsExactly("USER");
+}
+```
+
+Create `SystemMenuServiceTest` with:
+
+```java
+@Test
+void flatMenusBecomeSortedTree() {
+    MenuNode parent = new MenuNode("1", null, "父级", 1, "/system", "system/index", null, 2, true, List.of());
+    MenuNode child = new MenuNode("2", "1", "用户", 2, "/system/users", "system/users/index", null, 2, true, List.of());
+    MenuNode first = new MenuNode("3", "1", "组织", 2, "/system/orgs", "system/orgs/index", null, 1, true, List.of());
+    Mockito.when(menuMapper.selectUserMenus(1L)).thenReturn(List.of(parent, child, first));
+
+    List<MenuNode> tree = service.loadMenuTree(1L);
+
+    assertThat(tree).hasSize(1);
+    assertThat(tree.getFirst().id()).isEqualTo("1");
+    assertThat(tree.getFirst().children()).extracting(MenuNode::id).containsExactly("3", "2");
+}
+```
+
+Disabled and invisible filtering is asserted at the SQL integration layer in Task 6; unit tests must not pretend mapper mocks prove SQL filtering.
 
 - [ ] **Step 2: Implement entities**
 
@@ -907,16 +968,29 @@ public class SysUserEntity {
 }
 ```
 
-Repeat this pattern for:
+Create the other entities with these exact fields and Lombok-free getters/setters:
 
 ```text
-SysRoleEntity       sys_role
-SysMenuEntity       sys_menu
-SysUserRoleEntity   sys_user_role
-SysRoleMenuEntity   sys_role_menu
+SysRoleEntity:
+  id, name, code, description, createdBy, createdAt, updatedBy,
+  updatedAt, status, remark, deleted
+
+SysMenuEntity:
+  id, parentId, name, type, routePath, componentKey, permission,
+  icon, sort, visible, createdBy, createdAt, updatedBy, updatedAt,
+  status, remark, deleted
+
+SysUserRoleEntity:
+  id, userId, roleId, createdAt
+
+SysRoleMenuEntity:
+  id, roleId, menuId, createdAt
 ```
 
-Include Lombok-free getters and setters. Do not add Lombok.
+All `id` fields use `@TableId(type = IdType.ASSIGN_ID)`.
+All `deleted` fields use `@TableLogic`.
+Class-level `@TableName` values are `sys_role`, `sys_menu`, `sys_user_role`, and `sys_role_menu` respectively.
+Do not add Lombok.
 
 - [ ] **Step 3: Implement mappers and queries**
 
@@ -1306,16 +1380,24 @@ Controller signatures:
 
 ```java
 @PostMapping("/auth/login")
-public Result<LoginResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest request, HttpServletResponse response)
+public Result<LoginResponse> login(
+        @Valid @RequestBody LoginRequest request,
+        HttpServletRequest httpRequest,
+        HttpServletResponse httpResponse
+)
 
 @PostMapping("/auth/refresh")
-public Result<RefreshResponse> refresh(HttpServletRequest request, HttpServletResponse response)
+public Result<RefreshResponse> refresh(
+        HttpServletRequest httpRequest,
+        HttpServletResponse httpResponse
+)
 
 @PostMapping("/auth/logout")
-public Result<Void> logout(HttpServletRequest request, HttpServletResponse response)
+public Result<Void> logout(
+        HttpServletRequest httpRequest,
+        HttpServletResponse httpResponse
+)
 ```
-
-If the same variable name is used for `HttpServletRequest` and body, rename the request parameter to `httpRequest`.
 
 Login:
 
@@ -1582,7 +1664,7 @@ export interface MenuNode {
 ```typescript
 import { http } from './http';
 import { unwrapRequiredResult } from '@/lib/result';
-import type { LoginResponse, RefreshResponse } from './types';
+import type { ApiResult, LoginResponse, RefreshResponse } from './types';
 
 export async function login(username: string, password: string): Promise<LoginResponse> {
   const response = await http.post<ApiResult<LoginResponse>>('/auth/login', { username, password });
@@ -1971,6 +2053,10 @@ If no defect exists, do not create an empty commit.
 
 ## Self-Review Result
 
+- Preflight correction: `meridian-module-system` must depend on `meridian-platform-security` because it implements `AuthUserLoader` and `PermissionProvider`.
+- Preflight correction: `AuthController` parameter examples now use `httpRequest` / `httpResponse`, avoiding Java duplicate-parameter errors.
+- Preflight correction: Task 3 tests and entity field lists are explicit; SQL filtering is verified through the Task 6 MySQL integration test rather than mocked mapper assumptions.
+- Preflight correction: `JwtClaimsSet` is included directly in the `JwtTokenService` import list.
 - This plan implements Milestone 2 only. User/role/menu management CRUD, complete RBAC UI, OAuth2/SSO, MFA, password reset, and AI workbench features remain outside scope.
 - The task interfaces form one dependency chain: security primitives → system read model → seed/initializer → auth endpoints → Spring Security wiring → frontend state/router.
 - Tests are specified at every layer, including a real MySQL integration flow for login, refresh, logout, current user, and disabled users.
