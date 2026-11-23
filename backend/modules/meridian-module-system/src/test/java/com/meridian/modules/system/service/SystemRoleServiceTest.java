@@ -268,7 +268,7 @@ class SystemRoleServiceTest {
 
         assertThat(roleController.getClass().getAnnotation(RestController.class)).isNotNull();
         assertThat(roleController.getClass().getAnnotation(RequestMapping.class).value())
-                .containsExactly("/api");
+                .containsExactly("/api/system");
         assertGetMapping(roleController, "listRoles", "system:role:list",
                 com.meridian.platform.core.result.Result.class, null);
         assertGetMapping(roleController, "getRoleMenus", "system:role:assign-menu",
@@ -296,7 +296,7 @@ class SystemRoleServiceTest {
         assertThat(method.getReturnType()).isEqualTo(returnType);
         assertThat(mapping.value()).isNotEmpty();
         assertThat(controller.getClass().getAnnotation(RequestMapping.class).value())
-                .containsExactly("/api");
+                .containsExactly("/api/system");
     }
 
     private void assertPutAssignment(Object controller) throws Exception {

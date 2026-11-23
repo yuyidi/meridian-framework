@@ -22,6 +22,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.mockito.ArgumentMatchers.any;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -131,24 +132,26 @@ class AuthenticationFlowIntegrationTests {
                 .andExpect(jsonPath("$.data.nickname").value("System Administrator"))
                 .andExpect(jsonPath("$.data.roles[0]").value("SUPER_ADMIN"));
 
-        // 5. Menus are the seeded workbench/profile tree.
+        // 5. Menus are the seeded workbench/profile/system navigation trees.
         mockMvc.perform(get("/api/me/menus")
                         .accept(MediaType.APPLICATION_JSON)
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data", hasSize(2)))
+                .andExpect(jsonPath("$.data", hasSize(3)))
                 .andExpect(jsonPath("$.data[0].id").value(instanceOf(String.class)))
                 .andExpect(jsonPath("$.data[0].name").value("工作台"))
                 .andExpect(jsonPath("$.data[0].routePath").value("/"))
                 .andExpect(jsonPath("$.data[1].name").value("个人中心"))
-                .andExpect(jsonPath("$.data[1].children[0].name").value("查看个人中心"));
+                .andExpect(jsonPath("$.data[1].children[0].name").value("查看个人中心"))
+                .andExpect(jsonPath("$.data[2].name").value("系统管理"))
+                .andExpect(jsonPath("$.data[2].children[1].name").value("角色管理"));
 
         // 6. Permissions come from the database, not the JWT.
         mockMvc.perform(get("/api/me/permissions")
                         .accept(MediaType.APPLICATION_JSON)
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0]").value("profile:view"));
+                .andExpect(jsonPath("$.data").value(hasItem("profile:self:view")));
 
         // 7. Refresh has both a confirmation-header rule and cookie rotation.
         mockMvc.perform(post("/api/auth/refresh")

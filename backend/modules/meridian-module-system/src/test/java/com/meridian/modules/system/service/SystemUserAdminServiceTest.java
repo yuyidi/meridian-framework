@@ -301,7 +301,7 @@ class SystemUserAdminServiceTest {
         UserAdminController controller = new UserAdminController(service);
 
         assertThat(controller.getClass().getAnnotation(RestController.class)).isNotNull();
-        assertThat(controller.getClass().getAnnotation(RequestMapping.class).value()).containsExactly("/api");
+        assertThat(controller.getClass().getAnnotation(RequestMapping.class).value()).containsExactly("/api/system");
 
         Method pageMethod = UserAdminController.class.getMethod("pageUsers", UserPageRequest.class);
         GetMapping getMapping = pageMethod.getAnnotation(GetMapping.class);
