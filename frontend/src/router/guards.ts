@@ -5,12 +5,12 @@ import { useAuthStore } from '@/stores/auth-store';
 import { usePermissionStore } from '@/stores/permission-store';
 import { useUserStore } from '@/stores/user-store';
 
-const componentMap: Record<string, Component> = {
-  WorkbenchPage: markRaw(WorkbenchPage),
-};
+const componentMap = new Map<string, Component>([
+  ['WorkbenchPage', markRaw(WorkbenchPage)],
+]);
 
 export function mapComponentKey(componentKey: string): Component {
-  return componentMap[componentKey] ?? WorkbenchPage;
+  return componentMap.get(componentKey) ?? WorkbenchPage;
 }
 
 export async function authGuard(to: RouteLocationNormalized): Promise<boolean | RouteLocationRaw> {

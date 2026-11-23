@@ -118,4 +118,9 @@ describe('router auth guard', () => {
     expect(mapComponentKey('UnknownPage')).toBe(WorkbenchPage);
     expect(mapComponentKey('WorkbenchPage')).toBe(WorkbenchPage);
   });
+
+  it('maps prototype-chain component keys to the workbench fallback', () => {
+    expect(mapComponentKey('constructor')).toBe(WorkbenchPage);
+    expect(mapComponentKey('__proto__')).toBe(WorkbenchPage);
+  });
 });
