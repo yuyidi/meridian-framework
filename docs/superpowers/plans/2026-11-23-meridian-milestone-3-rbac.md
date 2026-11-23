@@ -472,7 +472,7 @@ VALUES
 INSERT INTO sys_role(id, name, code, description, status)
 VALUES (3, '系统管理员', 'SYSTEM_ADMIN', 'System administration role', 1);
 
-INSERT INTO sys_role_menu(id, role_id, menu_id)
+INSERT IGNORE INTO sys_role_menu(id, role_id, menu_id)
 SELECT 1000 + menu.id, 1, menu.id
 FROM sys_menu menu
 WHERE menu.deleted = 0;
@@ -509,7 +509,7 @@ List<SysMenuEntity> selectVisibleNavigationMenus();
 List<SysMenuEntity> selectAdministrationMenus();
 ```
 
-Modify `SystemMenuService` constructor to accept `SystemPermissionService` only if needed to identify super admin; avoid a service cycle by preferring a `boolean superAdmin` argument from the caller when necessary.
+Modify `SystemMenuService` to accept `SystemPermissionService` and identify super admins internally. `CurrentUserController` continues calling `loadMenuTree(userId)` without a boolean flag. Inside `loadFlatMenus`, use `selectVisibleNavigationMenus()` for super admins and `selectUserMenus(userId)` for ordinary users. `loadAdministrationTree()` always uses `selectAdministrationMenus()` and includes directories, menus, buttons, and invisible navigation records.
 
 - [ ] **Step 4: Verify module tests**
 
@@ -872,11 +872,13 @@ function hasPermission(permission: string): boolean {
   return isSuperAdmin.value || permissions.value.includes(permission);
 }
 
-const visibleNavigationMenus = computed(() =>
-  menus.value
+function filterNavigationNodes(nodes: MenuNode[]): MenuNode[] {
+  return nodes
     .filter((menu) => menu.visible && menu.type !== 3)
-    .map((menu) => ({ ...menu })),
-);
+    .map((menu) => ({ ...menu, children: filterNavigationNodes(menu.children) }));
+}
+
+const visibleNavigationMenus = computed(() => filterNavigationMenus(menus.value));
 ```
 
 Return all three members from the Pinia store.
@@ -932,6 +934,8 @@ directory records do not become routes
 button records do not become routes
 route without permission is allowed
 route with missing permission redirects /403
+known authorization path omitted from a user's dynamic routes redirects /403 rather than 404
+unknown unlisted path still matches 404
 menu link uses visible navigation tree
 direct navigation after routes register matches actual component
 ```
@@ -957,6 +961,15 @@ export function resolveAuthorizationComponent(componentKey: string | null): Comp
   return (componentKey && authorizationComponentMap.get(componentKey))
     ?? WorkbenchPage;
 }
+
+export const knownAuthorizationRoutePaths = new Set<string>([
+  '/',
+  '/profile',
+  '/system/users',
+  '/system/roles',
+  '/system/menus',
+  '/system/orgs',
+]);
 ```
 
 - [ ] **Step 3: Implement dynamic route registration**
@@ -976,6 +989,17 @@ router.addRoute('app', {
 ```
 
 Track registered route names in a module-level `Set<string>`. Return whether new routes were registered. If new routes were added during the current navigation, return the same full path so Vue Router rematches.
+
+Authorization route omission must be distinguishable from an unknown path:
+
+```typescript
+const isCatchAll = to.matched.length === 1 && to.name === 'not-found';
+if (isCatchAll && knownAuthorizationRoutePaths.has(to.path)) {
+  return { path: '/403' };
+}
+```
+
+Unknown paths not present in `knownAuthorizationRoutePaths` remain on the 404 catch-all route.
 
 - [ ] **Step 4: Implement route permission guard**
 
@@ -1189,5 +1213,7 @@ git commit -m "docs: document Meridian RBAC authorization"
 - Existing Milestone 2 tables/read models are reused rather than redesigned.
 - Minimal role/menu/user selector APIs are sufficient to exercise authorization assignment; full CRUD APIs remain Milestone 4.
 - Frontend dynamic routes use local component mapping and never receive executable Vue code from the backend.
+- V3 uses `INSERT IGNORE` for super-admin menu links because V2 already seeded workbench/profile links.
+- Known but unauthorized authorization paths redirect to 403; genuinely unknown paths remain 404.
 - Integration tests prove backend security; route/button tests prove frontend authorization UX.
 - Known Milestone 2 follow-ons for JWT issuer/token-use and authority namespace are intentionally fixed in Task 1.
