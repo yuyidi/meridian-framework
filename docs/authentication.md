@@ -73,6 +73,8 @@ All require a valid access token:
 - `GET /api/me/menus` — authorized menu tree.
 - `GET /api/me/permissions` — sorted permission codes.
 
+Menu and permission authorization semantics are documented in [authorization.md](authorization.md).
+
 The current user is resolved from the JWT subject. On every authenticated request, `ActiveUserFilter` reloads the user and reloads roles/permissions from the database; a disabled or deleted user receives `401`.
 
 ## JWT claims

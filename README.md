@@ -4,7 +4,7 @@ Meridian Framework 是一套企业级全栈开发模板。一期目标是提供�
 
 ## 当前里程碑
 
-里程碑 1 提供工程骨架：Maven 多模块后端、MySQL 与 Flyway、Vue 3 前端、Tailwind 专业工作台基础、shadcn-vue 兼容组件目录、本地 Docker 环境和基础 CI。
+里程碑 1 提供工程骨架：Maven 多模块后端、MySQL 与 Flyway、Vue 3 前端、Tailwind 专业工作台基础、shadcn-vue 兼容组件目录、本地 Docker 环境和基础 CI。里程碑 3 在认证之上加入角色、菜单、动态路由、按钮权限和后端接口授权。
 
 ## 环境要求
 
@@ -70,6 +70,10 @@ MERIDIAN_INITIAL_ADMIN_PASSWORD=<local-strong-password>
 ```
 
 The initializer runs only when there are no active users in `sys_user` and the `dev` profile is active.
+
+## Authorization
+
+See [docs/authorization.md](docs/authorization.md) for the role/menu/permission model, frontend route and button behavior, backend enforcement, assignment APIs, and Milestone 4 boundary.
 
 ## 配置与迁移
 

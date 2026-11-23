@@ -1,0 +1,231 @@
+# Meridian Authorization
+
+This document describes the Milestone 3 role-based access control (RBAC) model. Authentication and token handling are described in [authentication.md](authentication.md).
+
+## Role, menu, and permission model
+
+Authorization data is stored in five tables:
+
+| Table | Purpose |
+| --- | --- |
+| `sys_user` | Active and disabled user records |
+| `sys_role` | Role definitions, such as `SUPER_ADMIN`, `USER`, and `SYSTEM_ADMIN` |
+| `sys_menu` | Navigation directories, routable pages, and action permissions |
+| `sys_user_role` | User-to-role assignments |
+| `sys_role_menu` | Role-to-menu/action assignments |
+
+A menu row uses `type` to select its behavior:
+
+- `1`: navigation directory
+- `2`: routable page
+- `3`: button or other action permission
+
+Directory and page rows carry route information. Action rows carry a `permission` code. A routable page may also declare a permission to protect direct navigation. The backend returns only the `component_key`; the frontend maps that key to a locally bundled Vue component. The backend never supplies executable Vue code.
+
+An ordinary user's visible navigation and permission set is the union of all active, non-deleted role assignments:
+
+```text
+user → sys_user_role → active role → sys_role_menu → active menu/action
+```
+
+Disabled, deleted, or hidden navigation is not returned. Disabled or deleted action rows do not contribute permissions.
+
+The initial development administrator is assigned the built-in `SUPER_ADMIN` role. Migration data also defines:
+
+- `USER`: workbench and profile access, including `profile:self:view` and `profile:self:update`
+- `SYSTEM_ADMIN`: common workbench/profile access plus the system navigation tree and all Milestone 3 system action permissions
+
+## SUPER_ADMIN special behavior
+
+`SUPER_ADMIN` is a built-in role code, not merely a seeded role.
+
+For a user who currently has this role:
+
+- Menus come from every active, visible navigation row, regardless of `sys_role_menu`.
+- Permissions come from every active permission declaration in `sys_menu`, regardless of `sys_role_menu`.
+- Backend `@RequirePermission` checks accept the `ROLE_SUPER_ADMIN` authority without requiring an individual `PERMISSION_*` authority.
+- The frontend treats the role code as sufficient for every route and button permission check.
+
+The role is protected in two additional ways:
+
+- Only a current `SUPER_ADMIN` may assign `SUPER_ADMIN` to another user.
+- A current `SUPER_ADMIN` may not remove `SUPER_ADMIN` from their own account.
+- Its role-menu assignment cannot be changed through the API.
+
+These rules avoid accidentally removing or fragmenting the built-in administrator escape role.
+
+## Normal user authorization flow
+
+A normal user's authorization data is resolved from the database:
+
+1. The user signs in and receives a minimal access token. The token identifies the user but does not contain roles or permissions.
+2. The frontend loads `GET /api/me/profile`, `GET /api/me/menus`, and `GET /api/me/permissions`.
+3. The profile roles, menu tree, and permission codes are stored in the authorization store.
+4. The frontend registers authorized dynamic routes and renders only authorized navigation and actions.
+5. Every API call is checked again by the backend from current database state.
+
+Because the access token is minimal and `ActiveUserFilter` reloads the active user plus role and permission authorities on every authenticated request, role changes, permission changes, and account disabling take effect immediately. Access tokens do not need to embed revocation lists for these authorization changes.
+
+## Permission naming format
+
+Permission codes use exactly three colon-separated segments:
+
+```text
+domain:resource:action
+```
+
+Examples:
+
+```text
+profile:self:view
+profile:self:update
+system:user:list
+system:user:assign-role
+system:role:assign-menu
+system:menu:list
+```
+
+Each segment starts with a lowercase letter and may continue with lowercase letters, digits, or hyphens. Backend permission declarations are validated with this format before they enter the authority namespace.
+
+Spring Security authorities use separate prefixes so role and permission names cannot collide:
+
+- Role `SYSTEM_ADMIN` becomes `ROLE_SYSTEM_ADMIN`.
+- Permission `system:user:list` becomes `PERMISSION_system:user:list`.
+
+Developers should reference the unprefixed role and permission codes in Meridian APIs and components; the prefixes are an internal Spring Security representation.
+
+## Frontend route permission behavior
+
+After authentication, the frontend stores the authorized menu tree. It recursively uses only visible rows of types `1` and `2` for navigation. Type `3` rows are action permissions and do not create navigation entries.
+
+For every visible type-`2` menu with a route path, the router registers a child route under the application shell. The menu's `component_key` is resolved through a local component map. The menu's optional permission is placed in route metadata.
+
+The behavior is:
+
+- An authenticated user with the route permission can navigate normally.
+- An authenticated user without the route permission is redirected to `/403`.
+- A known authorization path that was not assigned to the user does not expose an empty application shell; it also redirects to `/403`.
+- A path that is not a known authorization path remains a normal `404`.
+- `/403` is a real frontend route and can be visited directly by an authenticated user to see the forbidden state.
+- Dynamic component lookup never evaluates backend-provided code.
+
+Frontend checks improve navigation and user experience, but they are not a security boundary. A user can still send HTTP requests directly.
+
+## Button permission behavior
+
+Use `PermissionControl` for buttons and links that require an action permission:
+
+```vue
+<PermissionControl permission="profile:self:update">
+  Edit profile
+</PermissionControl>
+```
+
+The control renders its content only when:
+
+- the current user has the exact permission, or
+- the current user has the `SUPER_ADMIN` role.
+
+An unauthorized control is removed from the DOM rather than merely hidden with CSS. A control whose permission is present but whose `disabled` property is true renders as a disabled native button or inaccessible link. For example, the profile page's `Edit profile` action requires `profile:self:update`; a view-only user does not see it.
+
+Like route checks, button behavior is UX policy. The backend must independently enforce the corresponding API permission.
+
+## Backend permission boundary
+
+All Meridian API requests require authentication unless they are explicitly public, such as login, refresh, logout, health, or API documentation endpoints.
+
+Protected system operations are annotated with `@RequirePermission("...")`. The authorization aspect:
+
+1. Requires an authenticated Meridian token.
+2. Validates the configured permission code.
+3. Accepts `ROLE_SUPER_ADMIN` or the exact `PERMISSION_<code>` authority.
+4. Otherwise rejects the operation with the unified API error contract and HTTP `403`.
+
+Unauthenticated API requests return HTTP `401`. Disabled or deleted users are also treated as unauthenticated because `ActiveUserFilter` reloads their current database status. The backend is the authoritative boundary; hiding a menu or button does not protect an API.
+
+## Role-menu assignment API
+
+Milestone 3 exposes the minimal assignment APIs needed to exercise RBAC:
+
+```text
+GET /api/system/roles
+    Permission: system:role:list
+
+GET /api/system/roles/{roleId}/menus
+    Permission: system:role:assign-menu
+
+PUT /api/system/roles/{roleId}/menus
+    Permission: system:role:assign-menu
+```
+
+The assignment request has this shape:
+
+```json
+{
+  "menuIds": ["100", "101", "110"]
+}
+```
+
+Rules:
+
+- The role must exist, be enabled, and not be deleted.
+- `SUPER_ADMIN` menu assignments cannot be modified.
+- Menu/action IDs must identify enabled, non-deleted, visible menu records.
+- At least one ID is required.
+- The API replaces the role's complete menu/action assignment set.
+- Required ancestor directories are added automatically.
+- Cyclic menu ancestry is rejected.
+- Deletion and insertion happen in one database transaction, so a failure cannot leave a partially replaced assignment.
+
+`GET /api/system/menus` returns the administration tree for building the assignment interface. It requires `system:menu:list`.
+
+## User-role assignment API
+
+Milestone 3 also exposes user listing and role assignment APIs:
+
+```text
+GET  /api/system/users
+     Permission: system:user:list
+
+GET  /api/system/users/{userId}/roles
+     Permission: system:user:assign-role
+
+PUT  /api/system/users/{userId}/roles
+     Permission: system:user:assign-role
+```
+
+The user list supports `keyword`, `status`, `page`, and `size` query parameters. The assignment request has this shape:
+
+```json
+{
+  "roleIds": ["2"]
+}
+```
+
+Rules:
+
+- The target user and every requested role must exist, be enabled, and not be deleted.
+- At least one role ID is required.
+- Only a current `SUPER_ADMIN` may include `SUPER_ADMIN` in the request.
+- A current `SUPER_ADMIN` cannot remove their own `SUPER_ADMIN` role.
+- The API replaces the user's complete role set.
+- Deletion and insertion happen in one database transaction.
+
+## Disabled and deleted records
+
+Authorization queries ignore disabled and soft-deleted records:
+
+- Disabled users cannot log in, refresh, or use an otherwise valid access token; authenticated requests return `401`.
+- Deleted users receive the same active-user rejection.
+- Disabled or deleted roles do not contribute menus, permissions, or role codes.
+- Disabled, deleted, or hidden menus do not appear in navigation.
+- Disabled or deleted menu/action rows do not contribute permissions.
+- Assignment APIs reject disabled or deleted target users, roles, and menus.
+
+This policy ensures stale assignments cannot reintroduce access after an administrator disables or deletes the underlying record.
+
+## Milestone 4 management UI boundary
+
+Milestone 3 closes authorization behavior, not full system-management CRUD. The current system pages are placeholders connected to permission-gated routes. They demonstrate that authorized users can reach the module while unauthorized users receive `/403`.
+
+Milestone 4 will add the complete user, role, menu, organization, and configuration management UI and the remaining CRUD APIs. Ordinary-user authorization behavior is covered by backend integration tests and frontend route/button tests in Milestone 3; building a full ordinary-user management form is intentionally deferred.
