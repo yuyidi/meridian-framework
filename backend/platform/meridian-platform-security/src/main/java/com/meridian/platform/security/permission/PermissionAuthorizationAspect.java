@@ -2,6 +2,7 @@ package com.meridian.platform.security.permission;
 
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
+
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
@@ -23,9 +24,18 @@ public class PermissionAuthorizationAspect {
             );
         }
 
+        String requiredPermission = permission.value();
+        if (!PermissionCodeValidator.isValid(requiredPermission)) {
+            throw new BusinessException(
+                    StandardErrorCode.AUTH_FORBIDDEN,
+                    "Permission denied",
+                    403
+            );
+        }
+
         boolean allowed = authentication.getAuthorities().stream()
-                .anyMatch(authority -> permission.value().equals(authority.getAuthority())
-                        || "ROLE_SUPER_ADMIN".equals(authority.getAuthority()));
+                .anyMatch(authority -> "ROLE_SUPER_ADMIN".equals(authority.getAuthority())
+                        || ("PERMISSION_" + requiredPermission).equals(authority.getAuthority()));
         if (!allowed) {
             throw new BusinessException(
                     StandardErrorCode.AUTH_FORBIDDEN,

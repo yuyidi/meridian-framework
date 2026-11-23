@@ -25,7 +25,7 @@ class PermissionAuthorizationAspectTest {
 
     @Test
     void allowsRequiredPermission() {
-        authenticate("profile:view");
+        authenticate("PERMISSION_profile:view:read");
 
         assertThat(service().profile()).isEqualTo("profile");
     }
@@ -39,9 +39,42 @@ class PermissionAuthorizationAspectTest {
 
     @Test
     void rejectsMissingPermission() {
-        authenticate("another:permission");
+        authenticate("PERMISSION_another:permission:code");
 
         Throwable exception = catchThrowable(() -> service().profile());
+
+        assertThat(exception).isInstanceOf(BusinessException.class);
+        assertThat(((BusinessException) exception).getErrorCode())
+                .isEqualTo(StandardErrorCode.AUTH_FORBIDDEN);
+    }
+
+    @Test
+    void rejectsLegacyUnprefixedPermissionAuthority() {
+        authenticate("profile:view:read");
+
+        Throwable exception = catchThrowable(() -> service().profile());
+
+        assertThat(exception).isInstanceOf(BusinessException.class);
+        assertThat(((BusinessException) exception).getErrorCode())
+                .isEqualTo(StandardErrorCode.AUTH_FORBIDDEN);
+    }
+
+    @Test
+    void rejectsMalformedRequiredPermission() {
+        authenticate("PERMISSION_system:user");
+
+        Throwable exception = catchThrowable(() -> service().invalidPermission());
+
+        assertThat(exception).isInstanceOf(BusinessException.class);
+        assertThat(((BusinessException) exception).getErrorCode())
+                .isEqualTo(StandardErrorCode.AUTH_FORBIDDEN);
+    }
+
+    @Test
+    void superAdminDoesNotBypassMalformedRequiredPermission() {
+        authenticate("ROLE_SUPER_ADMIN");
+
+        Throwable exception = catchThrowable(() -> service().invalidPermission());
 
         assertThat(exception).isInstanceOf(BusinessException.class);
         assertThat(((BusinessException) exception).getErrorCode())
@@ -61,7 +94,7 @@ class PermissionAuthorizationAspectTest {
     void rejectsAuthenticationThatIsNotAMeridianToken() {
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                "admin", "credentials", List.of(new SimpleGrantedAuthority("profile:view"))
+                "admin", "credentials", List.of(new SimpleGrantedAuthority("PERMISSION_profile:view:read"))
         ));
         SecurityContextHolder.setContext(context);
 
@@ -88,9 +121,14 @@ class PermissionAuthorizationAspectTest {
     }
 
     public static class SecuredService {
-        @RequirePermission("profile:view")
+        @RequirePermission("profile:view:read")
         public String profile() {
             return "profile";
+        }
+
+        @RequirePermission("system:user")
+        public String invalidPermission() {
+            return "invalid";
         }
     }
 }

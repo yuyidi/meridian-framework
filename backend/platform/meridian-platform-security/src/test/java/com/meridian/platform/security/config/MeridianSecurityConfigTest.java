@@ -1,5 +1,6 @@
 package com.meridian.platform.security.config;
 
+import com.meridian.platform.security.jwt.JwtTokenService;
 import com.meridian.platform.security.jwt.MeridianJwtConverter;
 import com.meridian.platform.security.permission.PermissionProvider;
 import com.meridian.platform.security.user.ActiveUserFilter;
@@ -65,8 +66,16 @@ class MeridianSecurityConfigTest {
         when(userLoader.findActiveById(42L)).thenReturn(Optional.of(new AuthUser(
                 42L, "alice", "encoded", "Alice", true
         )));
-        when(permissionProvider.loadRoleCodes(42L)).thenReturn(Set.of("SUPER_ADMIN", "PRODUCT OWNER"));
-        when(permissionProvider.loadPermissions(42L)).thenReturn(Set.of("profile:view"));
+        when(permissionProvider.loadRoleCodes(42L)).thenReturn(Set.of(
+                "SUPER_ADMIN",
+                "ROLE_SUPER_ADMIN",
+                "PRODUCT OWNER"
+        ));
+        when(permissionProvider.loadPermissions(42L)).thenReturn(Set.of(
+                "system:user:list",
+                "ROLE_SUPER_ADMIN",
+                "system:user"
+        ));
         FilterChain filterChain = mock(FilterChain.class);
         authenticate(42L, "alice");
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -79,7 +88,7 @@ class MeridianSecurityConfigTest {
         assertThat(refreshed.getPrincipal()).isEqualTo(new CurrentPrincipal(42L, "alice"));
         assertThat(refreshed.getAuthorities())
                 .extracting("authority")
-                .containsExactlyInAnyOrder("ROLE_SUPER_ADMIN", "ROLE_PRODUCT_OWNER", "profile:view");
+                .containsExactlyInAnyOrder("ROLE_SUPER_ADMIN", "PERMISSION_system:user:list");
     }
 
     @Test
@@ -145,7 +154,7 @@ class MeridianSecurityConfigTest {
                 java.time.Duration.ofSeconds(120),
                 java.time.Duration.ofDays(7)
         );
-        JwtDecoder decoder = configuration.meridianJwtDecoder(properties);
+        JwtDecoder decoder = configuration.meridianJwtDecoder(new JwtTokenService(properties));
 
         assertThat(passwordEncoder.matches("password", passwordEncoder.encode("password"))).isTrue();
         assertThatThrownBy(() -> decoder.decode("not-a-jwt")).isInstanceOf(JwtException.class);

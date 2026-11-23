@@ -3,14 +3,21 @@ package com.meridian.platform.security.jwt;
 import com.meridian.platform.security.config.JwtProperties;
 import java.time.Instant;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.stereotype.Service;
@@ -19,7 +26,7 @@ import org.springframework.stereotype.Service;
 public class JwtTokenService {
     private final JwtProperties properties;
     private final NimbusJwtEncoder encoder;
-    private final JwtDecoder decoder;
+    private final NimbusJwtDecoder decoder;
 
     public JwtTokenService(JwtProperties properties) {
         this.properties = properties;
@@ -31,6 +38,10 @@ public class JwtTokenService {
         this.decoder = NimbusJwtDecoder.withSecretKey(key)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
+        this.decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefault(),
+                accessTokenValidator()
+        ));
     }
 
     public IssuedToken issueAccessToken(Long userId, String username) {
@@ -51,11 +62,34 @@ public class JwtTokenService {
     }
 
     public Jwt parseAccessJwt(String token) {
-        Jwt jwt = decoder.decode(token);
-        if (!"access".equals(jwt.getClaimAsString("token_use"))) {
-            throw new IllegalArgumentException("Not an access token");
-        }
-        return jwt;
+        return decoder.decode(token);
+    }
+
+    public JwtDecoder jwtDecoder() {
+        return decoder;
+    }
+
+    private OAuth2TokenValidator<Jwt> accessTokenValidator() {
+        return jwt -> {
+            Collection<OAuth2Error> errors = new ArrayList<>();
+            if (!properties.issuer().equals(jwt.getClaimAsString("iss"))) {
+                errors.add(new OAuth2Error(
+                        "invalid_token",
+                        "Issuer does not match",
+                        "https://tools.ietf.org/html/rfc6750#section-3.1"
+                ));
+            }
+            if (!"access".equals(jwt.getClaimAsString("token_use"))) {
+                errors.add(new OAuth2Error(
+                        "invalid_token",
+                        "Token is not an access token",
+                        "https://tools.ietf.org/html/rfc6750#section-3.1"
+                ));
+            }
+            return errors.isEmpty()
+                    ? OAuth2TokenValidatorResult.success()
+                    : OAuth2TokenValidatorResult.failure(errors);
+        };
     }
 
     public long accessTtlSeconds() {

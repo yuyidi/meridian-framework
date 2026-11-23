@@ -1,12 +1,11 @@
 package com.meridian.platform.security.config;
 
+import com.meridian.platform.security.jwt.JwtTokenService;
 import com.meridian.platform.security.jwt.MeridianJwtConverter;
 import com.meridian.platform.security.permission.PermissionAuthorizationAspect;
 import com.meridian.platform.security.permission.PermissionProvider;
 import com.meridian.platform.security.user.ActiveUserFilter;
 import com.meridian.platform.security.user.AuthUserLoader;
-import java.nio.charset.StandardCharsets;
-import javax.crypto.spec.SecretKeySpec;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -17,9 +16,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -91,13 +88,7 @@ public class MeridianSecurityConfig {
     }
 
     @Bean
-    JwtDecoder meridianJwtDecoder(JwtProperties properties) {
-        SecretKeySpec key = new SecretKeySpec(
-                properties.secret().getBytes(StandardCharsets.UTF_8),
-                "HmacSHA256"
-        );
-        return NimbusJwtDecoder.withSecretKey(key)
-                .macAlgorithm(MacAlgorithm.HS256)
-                .build();
+    JwtDecoder meridianJwtDecoder(JwtTokenService jwtTokenService) {
+        return jwtTokenService.jwtDecoder();
     }
 }

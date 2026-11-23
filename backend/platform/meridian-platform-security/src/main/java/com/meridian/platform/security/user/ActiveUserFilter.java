@@ -1,6 +1,7 @@
 package com.meridian.platform.security.user;
 
 import com.meridian.platform.security.config.SecurityErrorWriter;
+import com.meridian.platform.security.permission.PermissionCodeValidator;
 import com.meridian.platform.security.permission.PermissionProvider;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -11,6 +12,7 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -20,6 +22,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Refreshes the active user and authorization authorities on every authenticated request. */
 public class ActiveUserFilter extends OncePerRequestFilter {
+    private static final Pattern ROLE_CODE_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]{1,63}$");
+
     private final AuthUserLoader userLoader;
     private final PermissionProvider permissionProvider;
     private final SecurityErrorWriter errorWriter;
@@ -77,12 +81,13 @@ public class ActiveUserFilter extends OncePerRequestFilter {
         Set<String> authorityNames = new LinkedHashSet<>();
         Optional.ofNullable(roleCodes).stream()
                 .flatMap(Collection::stream)
-                .filter(roleCode -> roleCode != null && !roleCode.isBlank())
-                .map(this::safeRoleAuthority)
+                .filter(this::isValidRoleCode)
+                .map(roleCode -> "ROLE_" + roleCode)
                 .forEach(authorityNames::add);
         Optional.ofNullable(permissions).stream()
                 .flatMap(Collection::stream)
-                .filter(permission -> permission != null && !permission.isBlank())
+                .filter(this::isValidPermissionCode)
+                .map(permission -> "PERMISSION_" + permission)
                 .forEach(authorityNames::add);
         return authorityNames.stream()
                 .map(SimpleGrantedAuthority::new)
@@ -90,7 +95,13 @@ public class ActiveUserFilter extends OncePerRequestFilter {
                 .toList();
     }
 
-    private String safeRoleAuthority(String roleCode) {
-        return "ROLE_" + roleCode.replaceAll("[^A-Za-z0-9_]", "_");
+    private boolean isValidRoleCode(String roleCode) {
+        return roleCode != null
+                && !roleCode.startsWith("ROLE_")
+                && ROLE_CODE_PATTERN.matcher(roleCode).matches();
+    }
+
+    private boolean isValidPermissionCode(String permissionCode) {
+        return PermissionCodeValidator.isValid(permissionCode);
     }
 }
