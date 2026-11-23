@@ -7,6 +7,7 @@ import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.security.config.JwtProperties;
 import com.meridian.platform.security.token.OpaqueTokenGenerator;
 import com.meridian.platform.security.token.TokenHasher;
+import com.meridian.platform.security.user.AuthUser;
 import com.meridian.platform.security.user.AuthUserLoader;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,7 +63,8 @@ public class RefreshTokenService {
         ).filter(current -> current.getRevokedAt() == null)
                 .filter(current -> current.getExpiresAt().isAfter(now))
                 .orElseThrow(() -> invalidRefreshToken());
-        userLoader.findActiveById(oldToken.getUserId()).orElseThrow(this::userDisabled);
+        AuthUser activeUser = userLoader.findActiveById(oldToken.getUserId())
+                .orElseThrow(this::userDisabled);
 
         String newToken = tokenGenerator.createRefreshToken();
         RefreshTokenEntity newTokenEntity = new RefreshTokenEntity();
@@ -82,7 +84,8 @@ public class RefreshTokenService {
                 oldToken.getId(),
                 newTokenEntity.getId(),
                 oldToken.getUserId(),
-                newToken
+                newToken,
+                activeUser
         );
     }
 
@@ -103,5 +106,11 @@ public class RefreshTokenService {
 
     public record IssuedRefreshToken(Long id, String value) {}
 
-    public record RotatedRefreshToken(Long oldId, Long newId, Long userId, String value) {}
+    public record RotatedRefreshToken(
+            Long oldId,
+            Long newId,
+            Long userId,
+            String value,
+            AuthUser user
+    ) {}
 }

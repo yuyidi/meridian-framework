@@ -22,7 +22,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Optional;
@@ -41,6 +43,8 @@ public class AuthService {
     private final LoginLogMapper loginLogMapper;
     private final RefreshCookieProperties cookieProperties;
     private final JwtProperties jwtProperties;
+    private final TransactionTemplate transactionTemplate;
+    private final Clock clock;
 
     public AuthService(
             AuthUserLoader userLoader,
@@ -51,7 +55,9 @@ public class AuthService {
             RefreshCookieService refreshCookieService,
             LoginLogMapper loginLogMapper,
             RefreshCookieProperties cookieProperties,
-            JwtProperties jwtProperties
+            JwtProperties jwtProperties,
+            TransactionTemplate transactionTemplate,
+            Clock clock
     ) {
         this.userLoader = userLoader;
         this.passwordEncoder = passwordEncoder;
@@ -62,6 +68,8 @@ public class AuthService {
         this.loginLogMapper = loginLogMapper;
         this.cookieProperties = cookieProperties;
         this.jwtProperties = jwtProperties;
+        this.transactionTemplate = transactionTemplate;
+        this.clock = clock;
     }
 
     public LoginResponse login(
@@ -79,35 +87,55 @@ public class AuthService {
         }
 
         JwtTokenService.IssuedToken accessToken = jwtTokenService.issueAccessToken(user.id(), user.username());
-        IssuedRefreshToken refreshToken = refreshTokenService.issue(
-                user.id(), httpRequest.getRemoteAddr(), userAgent(httpRequest)
-        );
-        setCookie(httpResponse, refreshCookieService.create(refreshToken.value(), refreshMaxAge()));
-        writeSuccessLog(request.username(), user.id(), httpRequest);
+        TransactionResult<LoginResponse, IssuedRefreshToken> persisted = transactionTemplate.execute(status -> {
+            IssuedRefreshToken refreshToken = refreshTokenService.issue(
+                    user.id(), httpRequest.getRemoteAddr(), userAgent(httpRequest)
+            );
+            writeSuccessLog(request.username(), user.id(), httpRequest);
+            LoginResponse response = new LoginResponse(
+                    accessToken.value(),
+                    jwtTokenService.accessTtlSeconds(),
+                    userSummary(user)
+            );
+            return new TransactionResult<>(response, refreshToken);
+        });
+        if (persisted == null) {
+            throw invalidCredentials();
+        }
 
-        return new LoginResponse(
-                accessToken.value(),
-                jwtTokenService.accessTtlSeconds(),
-                userSummary(user)
-        );
+        setCookie(httpResponse, refreshCookieService.create(
+                persisted.sidecar().value(), refreshMaxAge()
+        ));
+        return persisted.value();
     }
 
     public RefreshResponse refresh(HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
         requireRefreshConfirmation(httpRequest);
         String oldToken = readRefreshToken(httpRequest).orElseThrow(this::invalidRefreshToken);
-        RotatedRefreshToken rotated = refreshTokenService.rotate(
-                oldToken, httpRequest.getRemoteAddr(), userAgent(httpRequest)
-        );
-        AuthUser user = userLoader.findActiveById(rotated.userId())
-                .orElseThrow(this::userDisabled);
-        JwtTokenService.IssuedToken accessToken = jwtTokenService.issueAccessToken(user.id(), user.username());
-        setCookie(httpResponse, refreshCookieService.create(rotated.value(), refreshMaxAge()));
+        TransactionResult<RefreshResponse, RotatedRefreshToken> rotated = transactionTemplate.execute(status -> {
+            RotatedRefreshToken token = refreshTokenService.rotate(
+                    oldToken, httpRequest.getRemoteAddr(), userAgent(httpRequest)
+            );
+            AuthUser user = token.user();
+            if (!user.enabled()) {
+                throw userDisabled();
+            }
+            JwtTokenService.IssuedToken accessToken = jwtTokenService.issueAccessToken(user.id(), user.username());
+            RefreshResponse response = new RefreshResponse(
+                    accessToken.value(),
+                    jwtTokenService.accessTtlSeconds(),
+                    userSummary(user)
+            );
+            return new TransactionResult<>(response, token);
+        });
+        if (rotated == null) {
+            throw invalidRefreshToken();
+        }
 
-        return new RefreshResponse(
-                accessToken.value(),
-                jwtTokenService.accessTtlSeconds(),
-                userSummary(user)
-        );
+        setCookie(httpResponse, refreshCookieService.create(
+                rotated.sidecar().value(), refreshMaxAge()
+        ));
+        return rotated.value();
     }
 
     public void logout(HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
@@ -150,7 +178,7 @@ public class AuthService {
         log.setFailureReason(null);
         log.setIp(request.getRemoteAddr());
         log.setUserAgent(userAgent(request));
-        log.setLoginAt(LocalDateTime.now());
+        log.setLoginAt(LocalDateTime.now(clock));
         loginLogMapper.insert(log);
     }
 
@@ -170,6 +198,8 @@ public class AuthService {
     private java.time.Duration refreshMaxAge() {
         return jwtProperties.refreshTokenTtlSeconds();
     }
+
+    private record TransactionResult<T, S>(T value, S sidecar) {}
 
     private BusinessException invalidCredentials() {
         return new BusinessException(AuthErrorCode.INVALID_CREDENTIALS, "Invalid username or password", 401);

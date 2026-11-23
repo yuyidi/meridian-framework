@@ -101,6 +101,7 @@ class RefreshTokenServiceTest {
         assertThat(rotated.newId()).isEqualTo(20L);
         assertThat(rotated.userId()).isEqualTo(1L);
         assertThat(rotated.value()).isNotEqualTo(oldToken);
+        assertThat(rotated.user()).isEqualTo(activeUser());
         verify(mapper).rotate(2L, NOW_LOCAL, 20L);
     }
 
