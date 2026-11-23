@@ -40,6 +40,20 @@ class SystemMenuServiceTest {
     }
 
     @Test
+    void menuNodesCarryPersistedNullablePermissions() {
+        SysMenuEntity parent = menu(100L, null, "系统管理", 1, "/system", null, 100);
+        SysMenuEntity users = menu(101L, 100L, "用户管理", 2, "/system/users", "system/users/index", 101);
+        parent.setPermission(null);
+        users.setPermission("system:user:list");
+        Mockito.when(menuMapper.selectUserMenus(1L)).thenReturn(List.of(parent, users));
+
+        List<MenuNode> tree = service.loadMenuTree(1L);
+
+        assertThat(tree.get(0).permission()).isNull();
+        assertThat(tree.get(0).children().get(0).permission()).isEqualTo("system:user:list");
+    }
+
+    @Test
     void superAdminLoadsAllVisibleNavigationMenusWithoutRoleMenuLinks() {
         Mockito.when(permissionService.isSuperAdmin(1L)).thenReturn(true);
         SysMenuEntity directory = menu(100L, null, "系统管理", 1, "/system", null, 100);

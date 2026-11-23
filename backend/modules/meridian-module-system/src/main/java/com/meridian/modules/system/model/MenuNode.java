@@ -10,6 +10,7 @@ public record MenuNode(
         Integer type,
         String routePath,
         String componentKey,
+        String permission,
         String icon,
         Integer sort,
         Boolean visible,

@@ -39,6 +39,7 @@ export interface MenuNode {
   type: number;
   routePath: string | null;
   componentKey: string | null;
+  permission: string | null;
   icon: string | null;
   sort: number;
   visible: boolean;

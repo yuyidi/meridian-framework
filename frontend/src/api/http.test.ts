@@ -145,7 +145,7 @@ describe('http authentication interceptors', () => {
     useAuthStore().setSession(session);
     useUserStore().setUser(session.user);
     const permissions = usePermissionStore();
-    permissions.setAuthorizationData([], ['profile:view'], ['ADMIN']);
+    permissions.setAuthorizationData([], ['profile:self:view'], ['ADMIN']);
 
     installAdapter(async (config) => {
       if (config.url === '/auth/refresh') {

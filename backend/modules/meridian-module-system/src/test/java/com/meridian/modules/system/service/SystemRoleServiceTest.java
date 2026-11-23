@@ -253,7 +253,7 @@ class SystemRoleServiceTest {
     @Test
     void administrationMenusDelegateToMenuService() {
         List<MenuNode> expected = List.of(new MenuNode(
-                "10", null, "System", 1, "/system", null, null, 10, true, List.of()));
+                "10", null, "System", 1, "/system", null, null, null, 10, true, List.of()));
         when(menuService.loadAdministrationTree()).thenReturn(expected);
 
         List<MenuNode> menus = service.listAdministrationMenus();

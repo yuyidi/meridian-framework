@@ -19,6 +19,7 @@ const menus: MenuNode[] = [{
   type: 1,
   routePath: '/',
   componentKey: 'WorkbenchPage',
+  permission: null,
   icon: null,
   sort: 0,
   visible: true,
@@ -50,10 +51,10 @@ describe('current user api', () => {
 
   it('loads and unwraps required permissions', async () => {
     vi.mocked(http.get).mockResolvedValue({
-      data: { code: 0, message: 'success', data: ['profile:view'] },
+      data: { code: 0, message: 'success', data: ['profile:self:view'] },
     });
 
-    await expect(loadPermissions()).resolves.toEqual(['profile:view']);
+    await expect(loadPermissions()).resolves.toEqual(['profile:self:view']);
     expect(http.get).toHaveBeenCalledWith('/me/permissions');
   });
 

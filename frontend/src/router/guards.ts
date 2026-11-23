@@ -1,20 +1,49 @@
-import { markRaw, type Component } from 'vue';
-import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router';
-import WorkbenchPage from '@/modules/dashboard/WorkbenchPage.vue';
+import type { RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router';
 import { refreshAuthorization } from '@/lib/http-client';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePermissionStore } from '@/stores/permission-store';
 import { useUserStore } from '@/stores/user-store';
+import {
+  knownAuthorizationRoutePaths,
+  resolveAuthorizationComponent,
+} from './route-components';
+import type { MenuNode } from '@/api/types';
 
-const componentMap = new Map<string, Component>([
-  ['WorkbenchPage', markRaw(WorkbenchPage)],
-]);
+const registeredAuthorizationRouteNames = new Set<string>();
 
-export function mapComponentKey(componentKey: string): Component {
-  return componentMap.get(componentKey) ?? WorkbenchPage;
+export function registerAuthorizationRoutes(router: Router): boolean {
+  const permissions = usePermissionStore();
+  let registeredRoute = false;
+
+  function visit(nodes: MenuNode[]) {
+    for (const menu of nodes) {
+      const routeName = `authorization-${menu.id}`;
+      if (menu.type === 2 && menu.routePath && !registeredAuthorizationRouteNames.has(routeName)) {
+        router.addRoute('app', {
+          path: menu.routePath,
+          name: routeName,
+          component: resolveAuthorizationComponent(menu.componentKey),
+          meta: {
+            permission: menu.permission ?? null,
+            title: menu.name,
+          },
+        });
+        registeredAuthorizationRouteNames.add(routeName);
+        registeredRoute = true;
+      }
+
+      visit(menu.children);
+    }
+  }
+
+  visit(permissions.visibleNavigationMenus);
+  return registeredRoute;
 }
 
-export async function authGuard(to: RouteLocationNormalized): Promise<boolean | RouteLocationRaw> {
+export async function authGuard(
+  to: RouteLocationNormalized,
+  router?: Router,
+): Promise<boolean | RouteLocationRaw> {
   const auth = useAuthStore();
   const user = useUserStore();
   const permissions = usePermissionStore();
@@ -43,6 +72,23 @@ export async function authGuard(to: RouteLocationNormalized): Promise<boolean | 
       user.clearUser();
       permissions.clear();
       return { path: '/login' };
+    }
+  }
+
+  if (router && registerAuthorizationRoutes(router)) {
+    return to.fullPath;
+  }
+
+  const requiredPermission = to.meta.permission;
+  if (typeof requiredPermission === 'string' && !permissions.hasPermission(requiredPermission)) {
+    return { path: '/403' };
+  }
+
+  if (router && knownAuthorizationRoutePaths.has(to.path)) {
+    const isCatchAll = to.matched.length === 1 && to.name === 'not-found';
+    const isAppShellOnly = to.matched.length === 1 && to.name === 'app';
+    if (isCatchAll || isAppShellOnly) {
+      return { path: '/403' };
     }
   }
 

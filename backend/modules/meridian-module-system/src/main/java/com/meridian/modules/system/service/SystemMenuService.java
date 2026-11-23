@@ -71,6 +71,7 @@ public class SystemMenuService {
                 menu.getType(),
                 menu.getRoutePath(),
                 menu.getComponentKey(),
+                menu.getPermission(),
                 menu.getIcon(),
                 menu.getSort(),
                 toBoolean(menu.getVisible()),

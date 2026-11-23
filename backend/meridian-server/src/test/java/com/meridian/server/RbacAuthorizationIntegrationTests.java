@@ -121,6 +121,9 @@ class RbacAuthorizationIntegrationTests {
         assertThat(childIds(findMenu(adminMenus, "102").path("children"))).containsExactly("120", "121", "122", "123");
         assertThat(childIds(findMenu(adminMenus, "103").path("children"))).containsExactly("130", "131", "132");
         assertThat(childIds(findMenu(adminMenus, "104").path("children"))).containsExactly("140", "141", "142");
+        assertThat(findMenu(adminMenus, "1").path("permission").isNull()).isTrue();
+        assertThat(findMenu(adminMenus, "3").path("permission").asText()).isEqualTo("profile:self:view");
+        assertThat(findMenu(adminMenus, "101").path("permission").asText()).isEqualTo("system:user:list");
 
         // SUPER_ADMIN permissions are closed over every enabled seeded permission in MySQL.
         Set<String> seededPermissions = new LinkedHashSet<>(jdbcTemplate.queryForList(
