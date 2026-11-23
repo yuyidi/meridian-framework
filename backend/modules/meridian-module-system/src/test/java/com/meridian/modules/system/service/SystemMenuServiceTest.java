@@ -36,6 +36,21 @@ class SystemMenuServiceTest {
         assertThat(tree.get(0).children()).extracting(MenuNode::id).containsExactly("3", "2");
     }
 
+    @Test
+    void numericIdBreaksSortTiesBeforeStringConversion() {
+        SysMenuEntity parent = menu(1L, null, "父级", 1, "/system", "system/index", 2);
+        SysMenuEntity laterNumericId = menu(10L, 1L, "字典", 2, "/system/dicts", "system/dicts/index", 1);
+        SysMenuEntity earlierNumericId = menu(9L, 1L, "组织", 2, "/system/orgs", "system/orgs/index", 1);
+        Mockito.when(menuMapper.selectUserMenus(1L))
+                .thenReturn(List.of(parent, laterNumericId, earlierNumericId));
+
+        List<MenuNode> tree = service.loadMenuTree(1L);
+
+        assertThat(tree.get(0).children())
+                .extracting(MenuNode::id)
+                .containsExactly("9", "10");
+    }
+
     private SysMenuEntity menu(
             Long id,
             Long parentId,

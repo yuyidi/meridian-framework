@@ -20,9 +20,9 @@ public class SystemMenuService {
 
     public List<MenuNode> loadFlatMenus(Long userId) {
         List<MenuNode> menus = menuMapper.selectUserMenus(userId).stream()
+                .sorted(Comparator.comparing(SysMenuEntity::getSort, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(SysMenuEntity::getId, Comparator.nullsLast(Comparator.naturalOrder())))
                 .map(this::toMenuNode)
-                .sorted(Comparator.comparing(MenuNode::sort, Comparator.nullsLast(Comparator.naturalOrder()))
-                        .thenComparing(MenuNode::id, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
         return List.copyOf(menus);
     }
