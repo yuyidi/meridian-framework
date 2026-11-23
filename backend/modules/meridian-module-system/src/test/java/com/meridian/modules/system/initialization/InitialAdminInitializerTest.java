@@ -6,16 +6,24 @@ import com.meridian.modules.system.mapper.SysUserMapper;
 import com.meridian.modules.system.mapper.SysUserRoleMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -91,6 +99,40 @@ class InitialAdminInitializerTest {
         assertThat(userRole.getUserId()).isEqualTo(user.getId());
         assertThat(userRole.getRoleId()).isEqualTo(1L);
         assertThat(userRole.getCreatedAt()).isNotNull();
+    }
+
+    @Test
+    void initializationRunsInTransactionAndRollsBackWhenRoleInsertFails() {
+        PlatformTransactionManager transactionManager = Mockito.mock(PlatformTransactionManager.class);
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        RuntimeException roleInsertFailure = new IllegalStateException("role insert failed");
+        when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenReturn(transaction);
+        when(userMapper.countActiveRecords()).thenReturn(0L);
+        doAnswer(invocation -> {
+            SysUserEntity user = invocation.getArgument(0);
+            user.setId(42L);
+            return 1;
+        }).when(userMapper).insert(any(SysUserEntity.class));
+        doThrow(roleInsertFailure).when(userRoleMapper).insert(any(SysUserRoleEntity.class));
+
+        ApplicationRunner runner = new InitialAdminInitializer().initialAdminRunner(
+                userMapper,
+                userRoleMapper,
+                passwordEncoder,
+                new TransactionTemplate(transactionManager),
+                TEST_USERNAME,
+                TEST_INITIAL_PASSWORD
+        );
+
+        assertThatThrownBy(() -> runner.run(null)).isSameAs(roleInsertFailure);
+
+        InOrder ordered = inOrder(transactionManager, userMapper, userRoleMapper);
+        ordered.verify(transactionManager).getTransaction(any(TransactionDefinition.class));
+        ordered.verify(userMapper).countActiveRecords();
+        ordered.verify(userMapper).insert(any(SysUserEntity.class));
+        ordered.verify(userRoleMapper).insert(any(SysUserRoleEntity.class));
+        ordered.verify(transactionManager).rollback(transaction);
+        verify(transactionManager, never()).commit(transaction);
     }
 
     @Test

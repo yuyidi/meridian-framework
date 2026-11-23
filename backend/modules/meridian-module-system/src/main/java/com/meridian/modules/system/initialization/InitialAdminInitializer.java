@@ -11,7 +11,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Configuration
 @ConditionalOnProperty(prefix = "meridian.security.initial-admin", name = "enabled", havingValue = "true")
@@ -22,13 +22,15 @@ public class InitialAdminInitializer {
             SysUserMapper userMapper,
             SysUserRoleMapper userRoleMapper,
             PasswordEncoder passwordEncoder,
+            TransactionTemplate transactionTemplate,
             @Value("${meridian.security.initial-admin.username}") String username,
             @Value("${meridian.security.initial-admin.password}") String password
     ) {
-        return args -> initialize(userMapper, userRoleMapper, passwordEncoder, username, password);
+        return args -> transactionTemplate.executeWithoutResult(
+                status -> initialize(userMapper, userRoleMapper, passwordEncoder, username, password)
+        );
     }
 
-    @Transactional
     void initialize(
             SysUserMapper userMapper,
             SysUserRoleMapper userRoleMapper,
