@@ -37,8 +37,8 @@ export interface MenuNode {
   parentId: string | null;
   name: string;
   type: number;
-  routePath: string;
-  componentKey: string;
+  routePath: string | null;
+  componentKey: string | null;
   icon: string | null;
   sort: number;
   visible: boolean;

@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { loadMenus, loadPermissions, loadProfile } from '@/api/me';
 import type { MenuNode, ProfileResponse } from '@/api/types';
@@ -8,6 +8,18 @@ export const usePermissionStore = defineStore('permission', () => {
   const permissions = ref<string[]>([]);
   const roleCodes = ref<string[]>([]);
   const loaded = ref(false);
+  const isSuperAdmin = computed(() => roleCodes.value.includes('SUPER_ADMIN'));
+  const visibleNavigationMenus = computed(() => filterNavigationNodes(menus.value));
+
+  function hasPermission(permission: string): boolean {
+    return isSuperAdmin.value || permissions.value.includes(permission);
+  }
+
+  function filterNavigationNodes(nodes: MenuNode[]): MenuNode[] {
+    return nodes
+      .filter((menu) => menu.visible && menu.type !== 3)
+      .map((menu) => ({ ...menu, children: filterNavigationNodes(menu.children) }));
+  }
 
   let loadCurrentUserRequest: Promise<ProfileResponse | undefined> | null = null;
 
@@ -69,6 +81,9 @@ export const usePermissionStore = defineStore('permission', () => {
     permissions,
     roleCodes,
     loaded,
+    isSuperAdmin,
+    visibleNavigationMenus,
+    hasPermission,
     setMenus,
     setPermissions,
     setRoleCodes,
