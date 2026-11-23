@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import type { Router } from 'vue-router';
-import { configureHttpInterceptors, http, PermissionError } from './http';
+import { ApiError, configureHttpInterceptors, http, PermissionError } from './http';
 import { http as lowLevelHttp } from '@/lib/http-client';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePermissionStore } from '@/stores/permission-store';
@@ -194,6 +194,32 @@ describe('http authentication interceptors', () => {
     expect(error).toBeInstanceOf(PermissionError);
     expect(error).toMatchObject({ name: 'PermissionError', code: 'AUTH_1003', message: 'Access denied' });
     expect(calls).toHaveLength(1);
+  });
+
+  it('sends cookies for documented cross-origin deployments', () => {
+    expect(http.defaults.withCredentials).toBe(true);
+  });
+
+  it.each([
+    ['AUTH_1005', 'User is disabled'],
+    ['AUTH_1006', 'Refresh confirmation is required'],
+  ] as const)('preserves non-permission 403 code %s as a typed API error', async (code, message) => {
+    installAdapter(async (config) => failure(
+      403,
+      { code, message, data: null, traceId: 'trace-123' },
+      config,
+    ));
+
+    const error = await http.get('/protected').catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      name: 'ApiError',
+      status: 403,
+      code,
+      message,
+      traceId: 'trace-123',
+    });
   });
 
   it('exposes the interceptor-configured client through the public API boundary', () => {

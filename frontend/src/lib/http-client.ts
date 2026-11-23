@@ -10,7 +10,22 @@ export const http = axios.create({
   baseURL: '/api',
   timeout: 10000,
   headers: { 'Content-Type': 'application/json' },
+  withCredentials: true,
 });
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string | number;
+  readonly traceId: string | null;
+
+  constructor(status: number, code: string | number, message: string, traceId?: string | null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.traceId = traceId ?? null;
+  }
+}
 
 export class PermissionError extends Error {
   readonly code = 'AUTH_1003';
@@ -45,7 +60,7 @@ function redirectToLogin(): void {
   void unauthorizedRouter?.push('/login');
 }
 
-function refreshAuthorization(): Promise<void> {
+export function refreshAuthorization(): Promise<void> {
   if (refreshPromise) {
     return refreshPromise;
   }
@@ -53,12 +68,15 @@ function refreshAuthorization(): Promise<void> {
   refreshPromise = import('@/api/auth')
     .then(({ refresh }) => refresh())
     .then(async (session) => {
-      const { useAuthStore } = await import('@/stores/auth-store');
+      const [{ useAuthStore }, { useUserStore }] = await Promise.all([
+        import('@/stores/auth-store'),
+        import('@/stores/user-store'),
+      ]);
       useAuthStore().setSession(session);
+      useUserStore().setUser(session.user);
     })
     .catch(async (error: unknown) => {
       await clearAuthorizationState();
-      redirectToLogin();
       throw error;
     })
     .finally(() => {
@@ -93,7 +111,12 @@ http.interceptors.response.use(
 
     if (status === 403) {
       const result = error.response.data as ApiResult<unknown> | undefined;
-      throw new PermissionError(result?.message || 'Permission denied');
+      const code = result?.code ?? 'UNKNOWN_403';
+      const message = result?.message || 'Request forbidden';
+      if (code === 'AUTH_1003') {
+        throw new PermissionError(result?.message || 'Permission denied');
+      }
+      throw new ApiError(status, code, message, result?.traceId);
     }
 
     if (status !== 401 || config._retry || isAuthRequest(config)) {
@@ -103,6 +126,7 @@ http.interceptors.response.use(
     try {
       await refreshAuthorization();
     } catch (refreshError) {
+      redirectToLogin();
       throw refreshError;
     }
 

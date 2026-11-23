@@ -3,9 +3,7 @@ package com.meridian.modules.auth.service;
 import com.meridian.modules.auth.dto.LoginRequest;
 import com.meridian.modules.auth.dto.LoginResponse;
 import com.meridian.modules.auth.dto.RefreshResponse;
-import com.meridian.modules.auth.entity.LoginLogEntity;
 import com.meridian.modules.auth.error.AuthErrorCode;
-import com.meridian.modules.auth.mapper.LoginLogMapper;
 import com.meridian.modules.auth.service.RefreshTokenService.IssuedRefreshToken;
 import com.meridian.modules.auth.service.RefreshTokenService.RotatedRefreshToken;
 import com.meridian.modules.system.model.UserSummary;
@@ -24,8 +22,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Optional;
 
@@ -40,11 +36,10 @@ public class AuthService {
     private final PermissionProvider permissionProvider;
     private final RefreshTokenService refreshTokenService;
     private final RefreshCookieService refreshCookieService;
-    private final LoginLogMapper loginLogMapper;
+    private final LoginLogWriter loginLogWriter;
     private final RefreshCookieProperties cookieProperties;
     private final JwtProperties jwtProperties;
     private final TransactionTemplate transactionTemplate;
-    private final Clock clock;
 
     public AuthService(
             AuthUserLoader userLoader,
@@ -53,11 +48,10 @@ public class AuthService {
             PermissionProvider permissionProvider,
             RefreshTokenService refreshTokenService,
             RefreshCookieService refreshCookieService,
-            LoginLogMapper loginLogMapper,
+            LoginLogWriter loginLogWriter,
             RefreshCookieProperties cookieProperties,
             JwtProperties jwtProperties,
-            TransactionTemplate transactionTemplate,
-            Clock clock
+            TransactionTemplate transactionTemplate
     ) {
         this.userLoader = userLoader;
         this.passwordEncoder = passwordEncoder;
@@ -65,11 +59,10 @@ public class AuthService {
         this.permissionProvider = permissionProvider;
         this.refreshTokenService = refreshTokenService;
         this.refreshCookieService = refreshCookieService;
-        this.loginLogMapper = loginLogMapper;
+        this.loginLogWriter = loginLogWriter;
         this.cookieProperties = cookieProperties;
         this.jwtProperties = jwtProperties;
         this.transactionTemplate = transactionTemplate;
-        this.clock = clock;
     }
 
     public LoginResponse login(
@@ -77,12 +70,17 @@ public class AuthService {
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse
     ) {
-        AuthUser user = userLoader.findByUsername(request.username())
-                .orElseThrow(() -> invalidCredentials());
+        AuthUser user = userLoader.findByUsername(request.username()).orElse(null);
+        if (user == null) {
+            writeFailureLog(request.username(), "INVALID_CREDENTIALS", httpRequest);
+            throw invalidCredentials();
+        }
         if (!passwordEncoder.matches(request.password(), user.passwordHash())) {
+            writeFailureLog(request.username(), "INVALID_CREDENTIALS", httpRequest);
             throw invalidCredentials();
         }
         if (!user.enabled()) {
+            writeFailureLog(request.username(), "USER_DISABLED", httpRequest);
             throw userDisabled();
         }
 
@@ -91,7 +89,6 @@ public class AuthService {
             IssuedRefreshToken refreshToken = refreshTokenService.issue(
                     user.id(), httpRequest.getRemoteAddr(), userAgent(httpRequest)
             );
-            writeSuccessLog(request.username(), user.id(), httpRequest);
             LoginResponse response = new LoginResponse(
                     accessToken.value(),
                     jwtTokenService.accessTtlSeconds(),
@@ -106,6 +103,7 @@ public class AuthService {
         setCookie(httpResponse, refreshCookieService.create(
                 persisted.sidecar().value(), refreshMaxAge()
         ));
+        writeSuccessLog(request.username(), user.id(), httpRequest);
         return persisted.value();
     }
 
@@ -171,15 +169,11 @@ public class AuthService {
     }
 
     private void writeSuccessLog(String username, Long userId, HttpServletRequest request) {
-        LoginLogEntity log = new LoginLogEntity();
-        log.setUsername(username);
-        log.setUserId(userId);
-        log.setLoginResult("SUCCESS");
-        log.setFailureReason(null);
-        log.setIp(request.getRemoteAddr());
-        log.setUserAgent(userAgent(request));
-        log.setLoginAt(LocalDateTime.now(clock));
-        loginLogMapper.insert(log);
+        loginLogWriter.recordSuccess(username, userId, request.getRemoteAddr(), userAgent(request));
+    }
+
+    private void writeFailureLog(String username, String reason, HttpServletRequest request) {
+        loginLogWriter.recordFailure(username, reason, request.getRemoteAddr(), userAgent(request));
     }
 
     private UserSummary userSummary(AuthUser user) {

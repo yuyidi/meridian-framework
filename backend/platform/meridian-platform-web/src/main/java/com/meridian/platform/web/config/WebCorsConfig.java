@@ -4,6 +4,7 @@ import java.util.Arrays;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
+import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -25,17 +26,24 @@ public class WebCorsConfig implements WebMvcConfigurer {
         }
 
         registry.addMapping("/**")
-            .allowedOrigins(properties.allowedOrigins())
-            .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
-            .allowedHeaders(
-                HttpHeaders.ACCEPT,
-                HttpHeaders.AUTHORIZATION,
-                HttpHeaders.CONTENT_TYPE,
-                HttpHeaders.ORIGIN,
-                "X-Requested-With"
-            )
-            .allowCredentials(Boolean.TRUE.equals(properties.allowCredentials()))
-            .maxAge(3600);
+            .combine(corsConfiguration(properties));
+    }
+
+    private static CorsConfiguration corsConfiguration(WebCorsProperties properties) {
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOrigins(Arrays.asList(properties.allowedOrigins()));
+        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"));
+        configuration.setAllowedHeaders(Arrays.asList(
+            HttpHeaders.ACCEPT,
+            HttpHeaders.AUTHORIZATION,
+            HttpHeaders.CONTENT_TYPE,
+            HttpHeaders.ORIGIN,
+            "X-Requested-With",
+            "X-Meridian-Refresh"
+        ));
+        configuration.setAllowCredentials(Boolean.TRUE.equals(properties.allowCredentials()));
+        configuration.setMaxAge(3600L);
+        return configuration;
     }
 
     public static void validate(WebCorsProperties properties) {

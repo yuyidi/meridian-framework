@@ -17,7 +17,6 @@ import jakarta.servlet.http.Cookie;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.Set;
@@ -25,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.slf4j.Logger;
 import org.springframework.http.ResponseCookie;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -38,15 +38,15 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.same;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AuthServiceTest {
 
     private static final String COOKIE_NAME = "meridian_refresh_token";
-    private static final Instant NOW = Instant.parse("2026-11-23T12:00:00Z");
-    private static final LocalDateTime NOW_LOCAL = LocalDateTime.parse("2026-11-23T12:00:00");
 
     private final AuthUserLoader userLoader = Mockito.mock(AuthUserLoader.class);
     private final PasswordEncoder passwordEncoder = Mockito.mock(PasswordEncoder.class);
@@ -54,7 +54,7 @@ class AuthServiceTest {
     private final PermissionProvider permissionProvider = Mockito.mock(PermissionProvider.class);
     private final RefreshTokenService refreshTokenService = Mockito.mock(RefreshTokenService.class);
     private final RefreshCookieService refreshCookieService = Mockito.mock(RefreshCookieService.class);
-    private final LoginLogMapper loginLogMapper = Mockito.mock(LoginLogMapper.class);
+    private final LoginLogWriter loginLogWriter = Mockito.mock(LoginLogWriter.class);
     private final PlatformTransactionManager transactionManager = Mockito.mock(PlatformTransactionManager.class);
 
     private final RefreshCookieProperties cookieProperties = new RefreshCookieProperties(
@@ -68,7 +68,6 @@ class AuthServiceTest {
             Duration.ofSeconds(604800)
     );
     private final TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
-    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
     private AuthService service;
 
@@ -81,16 +80,15 @@ class AuthServiceTest {
                 permissionProvider,
                 refreshTokenService,
                 refreshCookieService,
-                loginLogMapper,
+                loginLogWriter,
                 cookieProperties,
                 jwtProperties,
-                transactionTemplate,
-                clock
+                transactionTemplate
         );
     }
 
     @Test
-    void loginSucceedsIssuesTokensSetsCookieAndRecordsSuccessLog() {
+    void loginSucceedsCommitsRefreshTokenThenSetsCookieAndRecordsSuccessLog() {
         AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
         when(userLoader.findByUsername("admin")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
@@ -116,42 +114,62 @@ class AuthServiceTest {
         assertThat(response.getHeader("Set-Cookie")).contains(COOKIE_NAME);
         verify(refreshCookieService).create("opaque-refresh-token", Duration.ofSeconds(604800));
 
-        ArgumentCaptor<LoginLogEntity> logCaptor = ArgumentCaptor.forClass(LoginLogEntity.class);
-        verify(loginLogMapper).insert(logCaptor.capture());
-        LoginLogEntity log = logCaptor.getValue();
-        assertThat(log.getUserId()).isEqualTo(1L);
-        assertThat(log.getUsername()).isEqualTo("admin");
-        assertThat(log.getLoginResult()).isEqualTo("SUCCESS");
-        assertThat(log.getLoginAt()).isEqualTo(NOW_LOCAL);
-        assertThat(log.getIp()).isEqualTo("192.0.2.10");
-        assertThat(log.getUserAgent()).isEqualTo("agent");
+        var loginOrder = inOrder(transactionManager, refreshCookieService, loginLogWriter);
+        loginOrder.verify(transactionManager).commit(any());
+        loginOrder.verify(refreshCookieService).create("opaque-refresh-token", Duration.ofSeconds(604800));
+        loginOrder.verify(loginLogWriter).recordSuccess("admin", 1L, "192.0.2.10", "agent");
     }
 
     @Test
-    void loginLogFailureRollsBackRefreshTokenAndDoesNotExposeCookie() {
-        RuntimeException persistenceFailure = new RuntimeException("login log failed");
+    void isolatedLoginLogDegradationCannotFailLoginOrUndoCommittedRefreshCookie() {
         AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
         when(userLoader.findByUsername("admin")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
         when(jwtTokenService.issueAccessToken(1L, "admin"))
                 .thenReturn(new JwtTokenService.IssuedToken("access-token", Instant.parse("2026-11-23T14:00:00Z")));
+        when(jwtTokenService.accessTtlSeconds()).thenReturn(7200L);
+        when(permissionProvider.loadRoleCodes(1L)).thenReturn(Set.of("SUPER_ADMIN"));
         when(refreshTokenService.issue(1L, "192.0.2.10", "agent"))
                 .thenReturn(new IssuedRefreshToken(10L, "opaque-refresh-token"));
-        doThrow(persistenceFailure).when(loginLogMapper).insert(any(LoginLogEntity.class));
+        when(refreshCookieService.create("opaque-refresh-token", Duration.ofSeconds(604800)))
+                .thenReturn(refreshCookie("opaque-refresh-token", Duration.ofSeconds(604800)));
 
-        MockHttpServletRequest request = loginRequest();
+        LoginLogMapper degradedMapper = Mockito.mock(LoginLogMapper.class);
+        Logger degradedLogger = Mockito.mock(Logger.class);
+        RuntimeException persistenceFailure = new RuntimeException("login log table unavailable");
+        doThrow(persistenceFailure).when(degradedMapper).insert(any(LoginLogEntity.class));
+        AuthService serviceWithDegradedAuditLog = new AuthService(
+                userLoader,
+                passwordEncoder,
+                jwtTokenService,
+                permissionProvider,
+                refreshTokenService,
+                refreshCookieService,
+                new LoginLogWriter(
+                        degradedMapper,
+                        Clock.fixed(Instant.parse("2026-11-23T12:00:00Z"), ZoneOffset.UTC),
+                        degradedLogger
+                ),
+                cookieProperties,
+                jwtProperties,
+                transactionTemplate
+        );
+
         MockHttpServletResponse response = new MockHttpServletResponse();
+        LoginResponse result = serviceWithDegradedAuditLog.login(
+                new LoginRequest("admin", "password"), loginRequest(), response
+        );
 
-        assertThatThrownBy(() -> service.login(new LoginRequest("admin", "password"), request, response))
-                .isSameAs(persistenceFailure);
-
-        assertThat(response.getHeader("Set-Cookie")).isNull();
-        var loginOrder = inOrder(refreshTokenService, loginLogMapper);
-        loginOrder.verify(refreshTokenService).issue(1L, "192.0.2.10", "agent");
-        loginOrder.verify(loginLogMapper).insert(any(LoginLogEntity.class));
-        verify(refreshCookieService, never()).create(any(), any());
-        verify(transactionManager).rollback(any());
-        verify(transactionManager, never()).commit(any());
+        assertThat(result.accessToken()).isEqualTo("access-token");
+        assertThat(response.getHeader("Set-Cookie")).contains(COOKIE_NAME);
+        verify(transactionManager).commit(any());
+        verify(transactionManager, never()).rollback(any());
+        verify(degradedLogger).error(
+                eq("Login audit log persistence failed (loginResult={}, failureReason={})"),
+                eq("SUCCESS"),
+                isNull(),
+                same(persistenceFailure)
+        );
     }
 
     @Test
@@ -169,6 +187,11 @@ class AuthServiceTest {
                 new LoginRequest("admin", "wrong"), loginRequest(), new MockHttpServletResponse()))
                 .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(
                         error.getErrorCode().getCode()).isEqualTo("AUTH_1001"));
+
+        verify(loginLogWriter).recordFailure("unknown", "INVALID_CREDENTIALS", "192.0.2.10", "agent");
+        verify(loginLogWriter).recordFailure("admin", "INVALID_CREDENTIALS", "192.0.2.10", "agent");
+        verify(refreshTokenService, never()).issue(any(), any(), any());
+        verify(refreshCookieService, never()).create(any(), any());
     }
 
     @Test
@@ -182,6 +205,10 @@ class AuthServiceTest {
                 new LoginRequest("disabled", "password"), loginRequest(), new MockHttpServletResponse()))
                 .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(
                         error.getErrorCode().getCode()).isEqualTo("AUTH_1005"));
+
+        verify(loginLogWriter).recordFailure("disabled", "USER_DISABLED", "192.0.2.10", "agent");
+        verify(refreshTokenService, never()).issue(any(), any(), any());
+        verify(refreshCookieService, never()).create(any(), any());
     }
 
     @Test

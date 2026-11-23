@@ -1,6 +1,7 @@
 import { markRaw, type Component } from 'vue';
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router';
 import WorkbenchPage from '@/modules/dashboard/WorkbenchPage.vue';
+import { refreshAuthorization } from '@/lib/http-client';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePermissionStore } from '@/stores/permission-store';
 import { useUserStore } from '@/stores/user-store';
@@ -23,7 +24,15 @@ export async function authGuard(to: RouteLocationNormalized): Promise<boolean | 
   }
 
   if (!auth.isAuthenticated) {
-    return { path: '/login', query: { redirect: to.fullPath } };
+    try {
+      await refreshAuthorization();
+    } catch {
+      return { path: '/login', query: { redirect: to.fullPath } };
+    }
+
+    if (!auth.isAuthenticated) {
+      return { path: '/login', query: { redirect: to.fullPath } };
+    }
   }
 
   if (!permissions.loaded) {
