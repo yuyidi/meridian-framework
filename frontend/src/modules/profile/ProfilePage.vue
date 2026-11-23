@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import PermissionControl from '@/components/business/PermissionControl.vue';
 import { useUserStore } from '@/stores/user-store';
 
 const user = useUserStore();
@@ -13,6 +14,14 @@ const roles = computed(() => currentUser.value?.roles.join('、') || '—');
       <h1 class="text-xl font-semibold tracking-tight">个人中心</h1>
       <p class="mt-1 text-sm text-text-secondary">查看当前登录账号的基础信息。</p>
     </header>
+
+    <PermissionControl
+      permission="profile:self:update"
+      class="mt-4 inline-flex h-9 items-center justify-center rounded-[var(--radius-control)] border border-border-default bg-surface-raised px-4 text-sm font-medium transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:outline-none"
+      data-testid="profile-edit"
+    >
+      编辑资料
+    </PermissionControl>
 
     <dl class="mt-5 divide-y divide-border-default rounded-[var(--radius-card)] border border-border-default bg-surface-raised">
       <div class="flex items-center justify-between gap-4 px-5 py-4">
