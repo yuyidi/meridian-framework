@@ -194,6 +194,7 @@ AUTH_1006  缺少刷新请求标识
 backend/platform/meridian-platform-security/src/main/java/com/meridian/platform/security/
 ├── config/
 │   ├── JwtProperties.java
+│   ├── RefreshCookieProperties.java
 │   ├── MeridianSecurityConfig.java
 │   └── SecurityErrorWriter.java
 ├── jwt/
@@ -389,9 +390,10 @@ meridian:
       issuer: meridian-framework
       access-token-ttl-seconds: ${MERIDIAN_ACCESS_TOKEN_TTL_SECONDS:7200}
       refresh-token-ttl-seconds: ${MERIDIAN_REFRESH_TOKEN_TTL_SECONDS:604800}
-      cookie-name: meridian_refresh_token
-      cookie-path: /api/auth
-      cookie-max-age-seconds: ${MERIDIAN_REFRESH_TOKEN_TTL_SECONDS:604800}
+    refresh-cookie:
+      name: meridian_refresh_token
+      path: /api/auth
+      secure: ${MERIDIAN_REFRESH_COOKIE_SECURE:false}
 ```
 
 Dev `application-dev.yml`:
@@ -401,7 +403,8 @@ meridian:
   security:
     jwt:
       secret: ${APP_SECURITY_JWT_SECRET:local-development-only-secret-that-is-at-least-32-bytes}
-      cookie-secure: false
+    refresh-cookie:
+      secure: false
     initial-admin:
       enabled: true
       username: ${MERIDIAN_INITIAL_ADMIN_USERNAME:admin}
@@ -415,7 +418,8 @@ meridian:
   security:
     jwt:
       secret: ${APP_SECURITY_JWT_SECRET}
-      cookie-secure: true
+    refresh-cookie:
+      secure: ${MERIDIAN_REFRESH_COOKIE_SECURE:true}
     initial-admin:
       enabled: false
 ```
@@ -600,6 +604,30 @@ public record JwtProperties(
         }
         if (refreshTokenTtlSeconds == null || refreshTokenTtlSeconds.isNegative() || refreshTokenTtlSeconds.isZero()) {
             throw new IllegalStateException("Refresh token TTL must be positive");
+        }
+    }
+}
+```
+
+`RefreshCookieProperties.java`:
+
+```java
+package com.meridian.platform.security.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+@ConfigurationProperties(prefix = "meridian.security.refresh-cookie")
+public record RefreshCookieProperties(
+        String name,
+        String path,
+        boolean secure
+) {
+    public RefreshCookieProperties {
+        if (name == null || name.isBlank()) {
+            throw new IllegalStateException("Refresh cookie name is required");
+        }
+        if (path == null || path.isBlank()) {
+            throw new IllegalStateException("Refresh cookie path is required");
         }
     }
 }
@@ -933,8 +961,8 @@ void flatMenusBecomeSortedTree() {
     List<MenuNode> tree = service.loadMenuTree(1L);
 
     assertThat(tree).hasSize(1);
-    assertThat(tree.getFirst().id()).isEqualTo("1");
-    assertThat(tree.getFirst().children()).extracting(MenuNode::id).containsExactly("3", "2");
+    assertThat(tree.get(0).id()).isEqualTo("1");
+    assertThat(tree.get(0).children()).extracting(MenuNode::id).containsExactly("3", "2");
 }
 ```
 
@@ -1338,23 +1366,23 @@ int revoke(@Param("id") Long id, @Param("revokedAt") LocalDateTime revokedAt);
 `RefreshCookieService` must:
 
 ```java
-public ResponseCookie create(String token, Duration maxAge, boolean secure)
-public ResponseCookie clear(boolean secure)
+public ResponseCookie create(String token, Duration maxAge)
+public ResponseCookie clear()
 ```
 
 Use:
 
 ```java
-ResponseCookie.from(properties.cookieName(), token)
+ResponseCookie.from(properties.name(), token)
         .httpOnly(true)
-        .secure(secure)
+        .secure(properties.secure())
         .sameSite("Strict")
-        .path(properties.cookiePath())
+        .path(properties.path())
         .maxAge(maxAge)
         .build()
 ```
 
-Clear uses `maxAge(0)` and the same name/path/HttpOnly/SameSite settings.
+`clear()` uses `maxAge(0)`, the same name/path/HttpOnly/SameSite settings, and the configured secure flag. The service constructor takes `RefreshCookieProperties`.
 
 - [ ] **Step 4: Implement refresh service**
 
@@ -2056,6 +2084,7 @@ If no defect exists, do not create an empty commit.
 - Preflight correction: `meridian-module-system` must depend on `meridian-platform-security` because it implements `AuthUserLoader` and `PermissionProvider`.
 - Preflight correction: `AuthController` parameter examples now use `httpRequest` / `httpResponse`, avoiding Java duplicate-parameter errors.
 - Preflight correction: Task 3 tests and entity field lists are explicit; SQL filtering is verified through the Task 6 MySQL integration test rather than mocked mapper assumptions.
+- Preflight correction: refresh cookie configuration is isolated in `RefreshCookieProperties`; Java 17-forbidden `List.getFirst()` calls were replaced with `get(0)`.
 - Preflight correction: `JwtClaimsSet` is included directly in the `JwtTokenService` import list.
 - This plan implements Milestone 2 only. User/role/menu management CRUD, complete RBAC UI, OAuth2/SSO, MFA, password reset, and AI workbench features remain outside scope.
 - The task interfaces form one dependency chain: security primitives → system read model → seed/initializer → auth endpoints → Spring Security wiring → frontend state/router.
