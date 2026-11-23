@@ -17,4 +17,11 @@ public interface SysRoleMapper extends BaseMapper<SysRoleEntity> {
             ORDER BY r.code
             """)
     List<String> selectRoleCodes(Long userId);
+
+    @Select("""
+            SELECT * FROM sys_role
+            WHERE deleted = 0 AND status = 1
+            ORDER BY id
+            """)
+    List<SysRoleEntity> selectAdministrationRoles();
 }
