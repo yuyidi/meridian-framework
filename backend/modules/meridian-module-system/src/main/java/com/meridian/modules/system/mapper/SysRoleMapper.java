@@ -2,8 +2,10 @@ package com.meridian.modules.system.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.meridian.modules.system.entity.SysRoleEntity;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface SysRoleMapper extends BaseMapper<SysRoleEntity> {
@@ -24,4 +26,17 @@ public interface SysRoleMapper extends BaseMapper<SysRoleEntity> {
             ORDER BY id
             """)
     List<SysRoleEntity> selectAdministrationRoles();
+
+    @Select("""
+            <script>
+            SELECT * FROM sys_role
+            WHERE deleted = 0 AND status = 1
+              AND id IN
+            <foreach collection="roleIds" item="roleId" open="(" separator="," close=")">
+              #{roleId}
+            </foreach>
+            ORDER BY id
+            </script>
+            """)
+    List<SysRoleEntity> selectActiveRolesByIds(@Param("roleIds") Collection<Long> roleIds);
 }

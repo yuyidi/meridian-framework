@@ -1,7 +1,10 @@
 package com.meridian.modules.system.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.meridian.modules.system.entity.SysUserEntity;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 public interface SysUserMapper extends BaseMapper<SysUserEntity> {
@@ -21,4 +24,26 @@ public interface SysUserMapper extends BaseMapper<SysUserEntity> {
 
     @Select("SELECT COUNT(*) FROM sys_user WHERE deleted = 0")
     long countActiveRecords();
+
+    @Select("""
+            <script>
+            SELECT * FROM sys_user
+            WHERE deleted = 0
+            <if test="status != null">
+              AND status = #{status}
+            </if>
+            <if test="keyword != null and keyword != ''">
+              AND (username LIKE CONCAT('%', #{keyword}, '%')
+                OR nickname LIKE CONCAT('%', #{keyword}, '%')
+                OR email LIKE CONCAT('%', #{keyword}, '%')
+                OR phone LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            ORDER BY id DESC
+            </script>
+            """)
+    IPage<SysUserEntity> selectAdministrationUsers(
+            Page<SysUserEntity> page,
+            @Param("keyword") String keyword,
+            @Param("status") Integer status
+    );
 }
