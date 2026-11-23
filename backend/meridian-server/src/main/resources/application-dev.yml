@@ -16,3 +16,12 @@ meridian:
     cors:
       allowed-origins: ${MERIDIAN_WEB_CORS_ALLOWED_ORIGINS:http://localhost:5173}
       allow-credentials: ${MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS:true}
+  security:
+    jwt:
+      secret: ${APP_SECURITY_JWT_SECRET:local-development-only-secret-that-is-at-least-32-bytes}
+    refresh-cookie:
+      secure: false
+    initial-admin:
+      enabled: true
+      username: ${MERIDIAN_INITIAL_ADMIN_USERNAME:admin}
+      password: ${MERIDIAN_INITIAL_ADMIN_PASSWORD:}

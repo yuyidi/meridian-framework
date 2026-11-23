@@ -51,6 +51,15 @@ pnpm dev
 - 后端健康检查：http://localhost:8080/actuator/health
 - API 文档：http://localhost:8080/swagger-ui.html
 
+Before the first dev startup, set a local initial administrator password in `.env`:
+
+```dotenv
+MERIDIAN_INITIAL_ADMIN_USERNAME=admin
+MERIDIAN_INITIAL_ADMIN_PASSWORD=<local-strong-password>
+```
+
+The initializer runs only when `sys_user` is empty and the `dev` profile is active.
+
 ## 配置与迁移
 
 - 基础 `application.yml` 不包含本地数据库凭据，并默认关闭 Flyway。
