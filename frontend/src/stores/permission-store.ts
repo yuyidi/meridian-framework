@@ -9,6 +9,8 @@ export const usePermissionStore = defineStore('permission', () => {
   const roleCodes = ref<string[]>([]);
   const loaded = ref(false);
 
+  let loadCurrentUserRequest: Promise<ProfileResponse | undefined> | null = null;
+
   function setMenus(value: MenuNode[]) {
     menus.value = value;
   }
@@ -33,11 +35,26 @@ export const usePermissionStore = defineStore('permission', () => {
       return undefined;
     }
 
-    const profile = await loadProfile();
-    const [menuNodes, permissionCodes] = await Promise.all([loadMenus(), loadPermissions()]);
-    setAuthorizationData(menuNodes, permissionCodes, profile.roles);
+    if (!loadCurrentUserRequest) {
+      const request = (async () => {
+        const profile = await loadProfile();
+        const [menuNodes, permissionCodes] = await Promise.all([loadMenus(), loadPermissions()]);
+        setAuthorizationData(menuNodes, permissionCodes, profile.roles);
 
-    return profile;
+        return profile;
+      })();
+
+      loadCurrentUserRequest = request;
+      try {
+        return await request;
+      } finally {
+        if (loadCurrentUserRequest === request) {
+          loadCurrentUserRequest = null;
+        }
+      }
+    }
+
+    return loadCurrentUserRequest;
   }
 
   function clear() {

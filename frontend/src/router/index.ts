@@ -1,9 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { configureHttpInterceptors } from '@/api/http';
 import AppShell from '@/layouts/AppShell.vue';
 import AuthLayout from '@/layouts/AuthLayout.vue';
+import { authGuard } from './guards';
 
 export function createMeridianRouter() {
-  return createRouter({
+  const router = createRouter({
     history: createWebHistory(),
     routes: [
       {
@@ -18,4 +20,9 @@ export function createMeridianRouter() {
       },
     ],
   });
+
+  router.beforeEach(authGuard);
+  configureHttpInterceptors(router);
+
+  return router;
 }

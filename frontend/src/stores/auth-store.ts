@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
+import { login as loginRequest } from '@/api/auth';
 import type { LoginResponse, RefreshResponse } from '@/api/types';
 
 export const useAuthStore = defineStore('auth', () => {
@@ -13,10 +14,16 @@ export const useAuthStore = defineStore('auth', () => {
     expiresAt.value = Date.now() + value.expiresIn * 1000;
   }
 
+  async function login(username: string, password: string): Promise<LoginResponse> {
+    const session = await loginRequest(username, password);
+    setSession(session);
+    return session;
+  }
+
   function clearSession() {
     accessToken.value = null;
     expiresAt.value = null;
   }
 
-  return { accessToken, expiresAt, isAuthenticated, setSession, clearSession };
+  return { accessToken, expiresAt, isAuthenticated, setSession, login, clearSession };
 });
