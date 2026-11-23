@@ -15,27 +15,44 @@ import org.springframework.stereotype.Service;
 public class SystemMenuService {
 
     private final SysMenuMapper menuMapper;
+    private final SystemPermissionService permissionService;
 
-    public SystemMenuService(SysMenuMapper menuMapper) {
+    public SystemMenuService(SysMenuMapper menuMapper, SystemPermissionService permissionService) {
         this.menuMapper = menuMapper;
+        this.permissionService = permissionService;
     }
 
     public List<MenuNode> loadFlatMenus(Long userId) {
-        List<MenuNode> menus = menuMapper.selectUserMenus(userId).stream()
+        List<SysMenuEntity> menus = permissionService.isSuperAdmin(userId)
+                ? menuMapper.selectVisibleNavigationMenus()
+                : menuMapper.selectUserMenus(userId);
+        return toFlatMenus(menus);
+    }
+
+    public List<MenuNode> loadMenuTree(Long userId) {
+        return buildTree(loadFlatMenus(userId));
+    }
+
+    public List<MenuNode> loadAdministrationTree() {
+        return buildTree(toFlatMenus(menuMapper.selectAdministrationMenus()));
+    }
+
+    private List<MenuNode> toFlatMenus(List<SysMenuEntity> menus) {
+        List<MenuNode> result = menus.stream()
                 .sorted(Comparator.comparing(SysMenuEntity::getSort, Comparator.nullsLast(Comparator.naturalOrder()))
                         .thenComparing(SysMenuEntity::getId, Comparator.nullsLast(Comparator.naturalOrder())))
                 .map(this::toMenuNode)
                 .toList();
-        return List.copyOf(menus);
+        return List.copyOf(result);
     }
 
-    public List<MenuNode> loadMenuTree(Long userId) {
-        List<MenuNode> flatMenus = new ArrayList<>(loadFlatMenus(userId));
+    private List<MenuNode> buildTree(List<MenuNode> flatMenus) {
+        List<MenuNode> orderedMenus = new ArrayList<>(flatMenus);
         Map<String, MenuNode> nodesById = new LinkedHashMap<>();
-        flatMenus.forEach(menu -> nodesById.put(menu.id(), menu));
+        orderedMenus.forEach(menu -> nodesById.put(menu.id(), menu));
 
         List<MenuNode> roots = new ArrayList<>();
-        for (MenuNode menu : flatMenus) {
+        for (MenuNode menu : orderedMenus) {
             MenuNode parent = menu.parentId() == null ? null : nodesById.get(menu.parentId());
             if (parent == null || parent == menu) {
                 roots.add(menu);

@@ -440,7 +440,7 @@ SET component_key = 'profile/index'
 WHERE id = 2 AND component_key IS NULL;
 
 INSERT INTO sys_menu(id, parent_id, name, type, route_path, component_key, permission, icon, sort, visible, status)
-VALUES (4, 2, '更新个人资料', 3, NULL, NULL, 'profile:update', NULL, 2, 1, 1);
+VALUES (4, 2, '更新个人资料', 3, NULL, NULL, 'profile:self:update', NULL, 2, 1, 1);
 
 INSERT INTO sys_menu(id, parent_id, name, type, route_path, component_key, permission, icon, sort, visible, status)
 VALUES (100, NULL, '系统管理', 1, '/system', NULL, NULL, NULL, 100, 1, 1);
@@ -1091,7 +1091,7 @@ Use `usePermissionStore().hasPermission(permission)`. Render a slot wrapper with
 Add:
 
 ```vue
-<PermissionControl permission="profile:update">
+<PermissionControl permission="profile:self:update">
   <Button variant="outline">编辑资料</Button>
 </PermissionControl>
 ```

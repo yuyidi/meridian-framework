@@ -22,6 +22,20 @@ public interface SysMenuMapper extends BaseMapper<SysMenuEntity> {
     List<SysMenuEntity> selectUserMenus(Long userId);
 
     @Select("""
+            SELECT * FROM sys_menu
+            WHERE deleted = 0 AND status = 1 AND visible = 1
+            ORDER BY sort, id
+            """)
+    List<SysMenuEntity> selectVisibleNavigationMenus();
+
+    @Select("""
+            SELECT * FROM sys_menu
+            WHERE deleted = 0 AND status = 1
+            ORDER BY sort, id
+            """)
+    List<SysMenuEntity> selectAdministrationMenus();
+
+    @Select("""
             SELECT DISTINCT m.permission FROM sys_menu m
             JOIN sys_role_menu rm ON rm.menu_id = m.id
             JOIN sys_role r ON r.id = rm.role_id

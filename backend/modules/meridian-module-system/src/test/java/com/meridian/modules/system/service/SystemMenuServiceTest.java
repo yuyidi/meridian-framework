@@ -14,12 +14,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SystemMenuServiceTest {
 
     private SysMenuMapper menuMapper;
+    private SystemPermissionService permissionService;
     private SystemMenuService service;
 
     @BeforeEach
     void setUp() {
         menuMapper = Mockito.mock(SysMenuMapper.class);
-        service = new SystemMenuService(menuMapper);
+        permissionService = Mockito.mock(SystemPermissionService.class);
+        service = new SystemMenuService(menuMapper, permissionService);
+        Mockito.when(permissionService.isSuperAdmin(Mockito.anyLong())).thenReturn(false);
     }
 
     @Test
@@ -37,6 +40,55 @@ class SystemMenuServiceTest {
     }
 
     @Test
+    void superAdminLoadsAllVisibleNavigationMenusWithoutRoleMenuLinks() {
+        Mockito.when(permissionService.isSuperAdmin(1L)).thenReturn(true);
+        SysMenuEntity directory = menu(100L, null, "系统管理", 1, "/system", null, 100);
+        SysMenuEntity users = menu(101L, 100L, "用户管理", 2, "/system/users", "system/users/index", 101);
+        SysMenuEntity button = menu(110L, 101L, "创建用户", 3, null, null, 110);
+        Mockito.when(menuMapper.selectVisibleNavigationMenus())
+                .thenReturn(List.of(directory, users, button));
+
+        List<MenuNode> tree = service.loadMenuTree(1L);
+
+        assertThat(tree).hasSize(1);
+        assertThat(tree.get(0).id()).isEqualTo("100");
+        assertThat(tree.get(0).children()).extracting(MenuNode::id).containsExactly("101");
+        assertThat(tree.get(0).children().get(0).children()).extracting(MenuNode::id).containsExactly("110");
+        Mockito.verify(menuMapper, Mockito.never()).selectUserMenus(Mockito.anyLong());
+    }
+
+    @Test
+    void normalUserStillLoadsMenusFromRoleMenuLinks() {
+        SysMenuEntity workbench = menu(1L, null, "工作台", 2, "/", "dashboard/workbench", 1);
+        Mockito.when(menuMapper.selectUserMenus(2L)).thenReturn(List.of(workbench));
+
+        List<MenuNode> tree = service.loadMenuTree(2L);
+
+        assertThat(tree).extracting(MenuNode::id).containsExactly("1");
+        Mockito.verify(menuMapper).selectUserMenus(2L);
+        Mockito.verify(menuMapper, Mockito.never()).selectVisibleNavigationMenus();
+    }
+
+    @Test
+    void administrationTreeIncludesDirectoriesMenusInvisibleRecordsAndButtons() {
+        SysMenuEntity directory = menu(100L, null, "系统管理", 1, "/system", null, 100);
+        SysMenuEntity menu = menu(101L, 100L, "用户管理", 2, "/system/users", "system/users/index", 101);
+        SysMenuEntity invisibleMenu = invisible(menu(104L, 100L, "组织管理", 2, "/system/orgs", "system/orgs/index", 104));
+        SysMenuEntity button = menu(140L, 104L, "创建组织", 3, null, null, 140);
+        Mockito.when(menuMapper.selectAdministrationMenus())
+                .thenReturn(List.of(directory, menu, invisibleMenu, button));
+
+        List<MenuNode> tree = service.loadAdministrationTree();
+
+        assertThat(tree).extracting(MenuNode::id).containsExactly("100");
+        assertThat(tree.get(0).children()).extracting(MenuNode::id).containsExactly("101", "104");
+        assertThat(tree.get(0).children().get(1).visible()).isFalse();
+        assertThat(tree.get(0).children().get(1).children())
+                .extracting(MenuNode::id)
+                .containsExactly("140");
+    }
+
+    @Test
     void numericIdBreaksSortTiesBeforeStringConversion() {
         SysMenuEntity parent = menu(1L, null, "父级", 1, "/system", "system/index", 2);
         SysMenuEntity laterNumericId = menu(10L, 1L, "字典", 2, "/system/dicts", "system/dicts/index", 1);
@@ -49,6 +101,11 @@ class SystemMenuServiceTest {
         assertThat(tree.get(0).children())
                 .extracting(MenuNode::id)
                 .containsExactly("9", "10");
+    }
+
+    private SysMenuEntity invisible(SysMenuEntity entity) {
+        entity.setVisible(0);
+        return entity;
     }
 
     private SysMenuEntity menu(
