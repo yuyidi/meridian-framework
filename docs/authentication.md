@@ -1,0 +1,116 @@
+# Meridian Authentication
+
+This document describes the Milestone 2 authentication and current-user behavior.
+
+## Initial administrator setup
+
+- In the `dev` profile, Meridian can bootstrap an administrator when there are no active users in `sys_user`.
+- Set the username and password before first startup:
+
+```dotenv
+MERIDIAN_INITIAL_ADMIN_USERNAME=admin
+MERIDIAN_INITIAL_ADMIN_PASSWORD=<local-strong-password>
+```
+
+- `MERIDIAN_INITIAL_ADMIN_PASSWORD` has no default. The initializer rejects blank passwords, passwords shorter than 8 characters, and passwords equal to the username.
+- The initializer stores only a BCrypt password hash and assigns role `1`. It does not create or reset the administrator when any active user already exists.
+- Production (`prod`) sets `meridian.security.initial-admin.enabled=false`.
+
+## Login endpoint
+
+`POST /api/auth/login`
+
+Request:
+
+```json
+{"username": "admin", "password": "<password>"}
+```
+
+On success, the response contains a short-lived access token, its `expiresIn` seconds, and a user summary. The server also sets the refresh-token cookie and writes a successful login log.
+
+Wrong username, wrong password, and unknown users return the same generic invalid-credentials error. A disabled user returns a distinct disabled-user error.
+
+## Access token storage and transport
+
+- The frontend keeps the access token in memory only.
+- Requests send it as `Authorization: Bearer <access-token>`.
+- Never store the access token in localStorage, sessionStorage, cookies, URLs, or logs.
+- A page reload clears the in-memory token; the frontend refreshes automatically through the refresh cookie.
+- Refresh tokens are never returned in the JSON body and never enter URLs or logs.
+
+## Access token lifetime
+
+- Algorithm: HS256.
+- Default TTL: `MERIDIAN_ACCESS_TOKEN_TTL_SECONDS`, default `7200` (2 hours).
+- Production has no compiled-in secret default and requires `APP_SECURITY_JWT_SECRET`; the secret must contain at least 32 UTF-8 bytes.
+
+## Refresh cookie
+
+- Cookie name: `meridian_refresh_token`.
+- Attributes: `HttpOnly`, `Secure` (defaults to `true` in production, `false` in local development), `SameSite=Strict`, and `Path=/api/auth`.
+- Max age follows the refresh-token TTL, default `MERIDIAN_REFRESH_TOKEN_TTL_SECONDS=604800` (7 days).
+- The database stores only the SHA-256 token hash. Refresh tokens are rotated on every successful refresh: the old token is marked revoked and linked to its replacement.
+
+## X-Meridian-Refresh header
+
+`POST /api/auth/refresh` and `POST /api/auth/logout` require:
+
+```text
+X-Meridian-Refresh: 1
+```
+
+This explicit confirmation is CSRF protection for the cookie-based refresh endpoints. Requests without the exact header value `1` fail with refresh confirmation required. The header must be sent by JavaScript that controls the request; it is not filled in automatically by browsers for cross-site requests.
+
+## Logout behavior
+
+`POST /api/auth/logout` also requires `X-Meridian-Refresh: 1`. It revokes the refresh token from the cookie, clears the cookie with a zero max age, and does not require an access token. Existing access tokens remain valid until they expire because access-token validation is stateless.
+
+## Current user endpoints
+
+All require a valid access token:
+
+- `GET /api/me/profile` — id, username, nickname, and sorted role codes.
+- `GET /api/me/menus` — authorized menu tree.
+- `GET /api/me/permissions` — sorted permission codes.
+
+The current user is resolved from the JWT subject. On every authenticated request, `ActiveUserFilter` reloads the user and reloads roles/permissions from the database; a disabled or deleted user receives `401`.
+
+## JWT claims
+
+| Claim | Meaning |
+| --- | --- |
+| `iss` | configured JWT issuer |
+| `sub` | numeric user id as a string |
+| `jti` | random token id |
+| `iat` / `exp` | issue and expiry times |
+| `username` | username |
+| `token_use` | always `access`; refresh tokens are never accepted as access tokens |
+
+## Why permissions are not stored in JWT
+
+Embedding roles or permissions in the access token would let revoked privileges remain usable until token expiry. Meridian keeps the JWT minimal and loads authorization data from the database on every request. This makes role, permission, and disabled-user changes immediate.
+
+## Disabled-user behavior
+
+Disabled users cannot log in, cannot refresh, and are rejected on every authenticated API call by the active-user filter, even with an unexpired access token.
+
+## Production environment variables
+
+Required:
+
+- `APP_SECURITY_JWT_SECRET` — HS256 secret, minimum 32 bytes, no default.
+- `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`.
+- `MERIDIAN_WEB_CORS_ALLOWED_ORIGINS` — explicit production origins.
+
+Recommended controls:
+
+- `MERIDIAN_REFRESH_COOKIE_SECURE=true` (production default).
+- `MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS=true` only when the cookie-refresh frontend needs it and CORS origins are exact.
+- `MERIDIAN_ACCESS_TOKEN_TTL_SECONDS` and `MERIDIAN_REFRESH_TOKEN_TTL_SECONDS` may override the 2-hour and 7-day defaults.
+
+## Local testing credentials handling
+
+- Keep local administrator and database credentials in `.env`; `.env` must not be committed.
+- The dev JWT secret and database defaults are explicitly local-only values and are not production defaults.
+- Use throwaway local values in integration tests and temporary environments; do not reuse production credentials.
+- The production JWT secret has no fallback. Startup fails if it is missing or shorter than 32 bytes.

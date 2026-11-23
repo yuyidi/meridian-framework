@@ -51,6 +51,17 @@ pnpm dev
 - 后端健康检查：http://localhost:8080/actuator/health
 - API 文档：http://localhost:8080/swagger-ui.html
 
+## Authentication
+
+See [docs/authentication.md](docs/authentication.md).
+
+Local login:
+
+1. Set `MERIDIAN_INITIAL_ADMIN_USERNAME` and `MERIDIAN_INITIAL_ADMIN_PASSWORD` in `.env`.
+2. Start MySQL and backend.
+3. Open http://localhost:5173/login.
+4. Sign in with the configured initial administrator.
+
 Before the first dev startup, set a local initial administrator password in `.env`:
 
 ```dotenv
@@ -58,7 +69,7 @@ MERIDIAN_INITIAL_ADMIN_USERNAME=admin
 MERIDIAN_INITIAL_ADMIN_PASSWORD=<local-strong-password>
 ```
 
-The initializer runs only when `sys_user` is empty and the `dev` profile is active.
+The initializer runs only when there are no active users in `sys_user` and the `dev` profile is active.
 
 ## 配置与迁移
 

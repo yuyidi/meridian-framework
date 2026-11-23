@@ -262,6 +262,9 @@ AppShell
 POST /api/auth/login       登录
 POST /api/auth/refresh     刷新令牌
 POST /api/auth/logout      退出登录
+GET  /api/me/profile       当前用户资料
+GET  /api/me/menus         当前用户菜单树
+GET  /api/me/permissions   当前用户权限编码
 ```
 
 登录流程：
@@ -295,6 +298,10 @@ BCrypt 校验密码
 - Refresh Token 查库校验，用于旋转和登出。
 - Refresh Token 只保存哈希，不保存明文。
 - 一期允许多端在线，不做单设备限制。
+- Refresh Token 使用 `HttpOnly` + `Secure` + `SameSite=Strict`、`Path=/api/auth` 的 Cookie。
+- Refresh 与登出必须携带显式确认头 `X-Meridian-Refresh: 1` 作为 Cookie CSRF 防护。
+- Access Token 与 Refresh Token 每次成功刷新都轮换，旧 Token 立即废弃。
+- 初始管理员仅在 `dev` 且 `sys_user` 无活跃用户时创建，密码必须来自环境变量且至少 8 位。
 
 ### 5.3 system 模块
 
@@ -784,6 +791,7 @@ Refresh Token：
 - 服务端保存哈希
 - 支持旋转、废弃和登出
 - 不进入 URL 或日志
+- 本里程碑实现采用 Cookie 方案，并通过 `X-Meridian-Refresh: 1` 显式确认头防护 CSRF
 
 推荐存储：
 
@@ -792,8 +800,7 @@ Access Token：内存与自动刷新机制
 Refresh Token：HttpOnly + Secure + SameSite Cookie
 ```
 
-如一期为了部署简单先使用 Authorization Header，仍必须保证生产 HTTPS、不写日志、不进 URL，并在后续升级 Cookie 方案。
-
+本里程碑的 Cookie 方案是唯一实现的刷新令牌存储方式。
 ### 8.3 接口权限
 
 - 所有业务接口默认要求认证。
@@ -815,7 +822,7 @@ Refresh Token：HttpOnly + Secure + SameSite Cookie
 ### 8.5 CORS、Header 与注入防护
 
 - 生产 CORS 只允许配置域名，禁止 `*` 与 `allowCredentials(true)` 组合。基础与生产配置默认无来源、不允许凭据；生产来源必须通过 `MERIDIAN_WEB_CORS_ALLOWED_ORIGINS` 显式提供，`dev` 才使用本地前端默认来源。
-- 无状态 JWT API 可关闭传统 Session CSRF；如果 Refresh Token 使用 Cookie，必须评估 SameSite 或自定义 Header 防护。
+- 无状态 JWT API 可关闭传统 Session CSRF；本里程碑 Refresh Cookie 同时使用 `SameSite=Strict` 和自定义确认头 `X-Meridian-Refresh: 1`。
 - 基础响应头：`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Cache-Control`。
 - SQL 使用参数绑定，禁止拼接用户输入；动态排序字段必须白名单。
 - 默认使用 Vue 安全插值，禁止 `v-html` 渲染用户输入。
