@@ -1,0 +1,275 @@
+package com.meridian.modules.system.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
+import com.meridian.modules.system.dto.LoginLogPageRequest;
+import com.meridian.modules.system.dto.LoginLogResponse;
+import com.meridian.modules.system.mapper.SysLoginLogMapper;
+import com.meridian.modules.system.web.LoginLogController;
+import com.meridian.platform.core.error.StandardErrorCode;
+import com.meridian.platform.core.exception.BusinessException;
+import com.meridian.platform.core.result.PageResult;
+import com.meridian.platform.core.result.Result;
+import com.meridian.platform.security.permission.RequirePermission;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.lang.reflect.Method;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.h2.jdbcx.JdbcDataSource;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+class SystemLoginLogServiceTest {
+    private static final LocalDateTime LOGIN_AT = LocalDateTime.of(2026, 11, 24, 10, 0, 0);
+    private static final LocalDateTime RANGE_START = LocalDateTime.of(2026, 11, 1, 0, 0);
+    private static final LocalDateTime RANGE_END = LocalDateTime.of(2026, 11, 30, 23, 59, 59);
+
+    private DataSource dataSource;
+    private SystemLoginLogService service;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        JdbcDataSource h2DataSource = new JdbcDataSource();
+        h2DataSource.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
+        dataSource = h2DataSource;
+        createLoginLogTable();
+        MybatisSqlSessionFactoryBean factoryBean = new MybatisSqlSessionFactoryBean();
+        factoryBean.setDataSource(dataSource);
+        SqlSessionFactory factory = factoryBean.getObject();
+        factory.getConfiguration().setMapUnderscoreToCamelCase(true);
+        factory.getConfiguration().addMapper(SysLoginLogMapper.class);
+        SqlSessionTemplate template = new SqlSessionTemplate(factory);
+        service = new SystemLoginLogService(template.getMapper(SysLoginLogMapper.class));
+    }
+
+    @Test
+    void pageMapsIdsToStringsAndDatesToIsoStrings() {
+        insertLogin(
+                101L,
+                "admin",
+                55L,
+                "SUCCESS",
+                null,
+                "127.0.0.1",
+                "Mozilla/5.0",
+                LOGIN_AT
+        );
+
+        PageResult<LoginLogResponse> result = service.pageLoginLogs(
+                new LoginLogPageRequest(null, null, null, null, 1L, 20L));
+
+        assertThat(result.getPage()).isEqualTo(1);
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotal()).isEqualTo(1);
+        assertThat(result.getRecords()).containsExactly(new LoginLogResponse(
+                "101",
+                "admin",
+                "55",
+                "SUCCESS",
+                null,
+                "127.0.0.1",
+                "Mozilla/5.0",
+                "2026-11-24T10:00"
+        ));
+    }
+
+    @Test
+    void keywordFiltersUsernameOrIp() {
+        insertLogin(1L, "alice", 10L, "SUCCESS", null, "10.0.0.8", "Agent A", LOGIN_AT);
+        insertLogin(2L, "bob", 11L, "FAILED", "bad password", "192.168.1.8", "Agent B", LOGIN_AT.plusMinutes(1));
+
+        PageResult<LoginLogResponse> byUsername = service.pageLoginLogs(
+                new LoginLogPageRequest("  alice  ", null, null, null, 1L, 20L));
+        PageResult<LoginLogResponse> byIp = service.pageLoginLogs(
+                new LoginLogPageRequest("10.0", null, null, null, 1L, 20L));
+
+        assertThat(byUsername.getRecords()).extracting(LoginLogResponse::id).containsExactly("1");
+        assertThat(byIp.getRecords()).extracting(LoginLogResponse::id).containsExactly("1");
+    }
+
+    @Test
+    void resultFilterAcceptsSuccessOrFailedOnly() {
+        insertLogin(1L, "admin", 10L, "SUCCESS", null, "127.0.0.1", "Agent A", LOGIN_AT);
+        insertLogin(2L, "admin", 10L, "FAILED", "bad password", "127.0.0.1", "Agent A", LOGIN_AT.plusMinutes(1));
+
+        PageResult<LoginLogResponse> success = service.pageLoginLogs(
+                new LoginLogPageRequest(null, "SUCCESS", null, null, 1L, 20L));
+        PageResult<LoginLogResponse> failed = service.pageLoginLogs(
+                new LoginLogPageRequest(null, "FAILED", null, null, 1L, 20L));
+
+        assertThat(success.getRecords()).extracting(LoginLogResponse::loginResult).containsExactly("SUCCESS");
+        assertThat(failed.getRecords()).extracting(LoginLogResponse::loginResult).containsExactly("FAILED");
+        assertThatThrownBy(() -> service.pageLoginLogs(
+                new LoginLogPageRequest(null, "UNKNOWN", null, null, 1L, 20L)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002");
+                });
+    }
+
+    @Test
+    void dateRangeIsInclusive() {
+        insertLogin(1L, "before", null, "SUCCESS", null, "127.0.0.1", "Agent", RANGE_START.minusSeconds(1));
+        insertLogin(2L, "start", null, "SUCCESS", null, "127.0.0.1", "Agent", RANGE_START);
+        insertLogin(3L, "after", null, "SUCCESS", null, "127.0.0.1", "Agent", RANGE_END.plusSeconds(1));
+        insertLogin(4L, "end", null, "SUCCESS", null, "127.0.0.1", "Agent", RANGE_END);
+
+        PageResult<LoginLogResponse> result = service.pageLoginLogs(
+                new LoginLogPageRequest(null, null, RANGE_START, RANGE_END, 1L, 20L));
+
+        assertThat(result.getRecords()).extracting(LoginLogResponse::id).containsExactly("4", "2");
+    }
+
+    @Test
+    void invalidDateOrderIsRejected() {
+        assertThatThrownBy(() -> service.pageLoginLogs(
+                new LoginLogPageRequest(null, null, RANGE_END, RANGE_START, 1L, 20L)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getMessage()).isEqualTo("startTime must not be later than endTime");
+                });
+    }
+
+    @Test
+    void pageSizeIsCappedAt200() {
+        for (long id = 1; id <= 201; id++) {
+            insertLogin(
+                    id,
+                    "user-" + id,
+                    id,
+                    "SUCCESS",
+                    null,
+                    "127.0.0.1",
+                    "Agent " + id,
+                    LOGIN_AT.plusNanos(id)
+            );
+        }
+
+        PageResult<LoginLogResponse> result = service.pageLoginLogs(
+                new LoginLogPageRequest(null, null, null, null, 1L, 500L));
+
+        assertThat(result.getSize()).isEqualTo(200);
+        assertThat(result.getTotal()).isEqualTo(201);
+        assertThat(result.getRecords()).hasSize(200);
+        assertThat(result.getRecords().get(0).id()).isEqualTo("201");
+        assertThat(result.getRecords().get(199).id()).isEqualTo("2");
+    }
+
+    @Test
+    void pageIsReadOnlyAndDoesNotMutateLoginLogData() throws Exception {
+        insertLogin(101L, "admin", 55L, "SUCCESS", null, "127.0.0.1", "Mozilla/5.0", LOGIN_AT);
+        List<String> before = allLoginRows();
+
+        service.pageLoginLogs(new LoginLogPageRequest(null, null, null, null, 1L, 20L));
+
+        assertThat(allLoginRows()).isEqualTo(before);
+    }
+
+    @Test
+    void controllerExposesLoginLogPageWithPermissionAndSuccessContract() throws Exception {
+        LoginLogController controller = new LoginLogController(service);
+        LoginLogPageRequest request = new LoginLogPageRequest(null, null, null, null, 1L, 20L);
+
+        Result<PageResult<LoginLogResponse>> result = controller.page(request);
+
+        assertThat(result.getCode()).isEqualTo(0);
+        assertThat(result.getData().getRecords()).isEmpty();
+        assertThat(result.getData().getTotal()).isZero();
+        assertThat(controller.getClass().getAnnotation(RestController.class)).isNotNull();
+        assertThat(controller.getClass().getAnnotation(RequestMapping.class).value())
+                .containsExactly("/api/system");
+        Method page = LoginLogController.class.getMethod("page", LoginLogPageRequest.class);
+        assertThat(page.getAnnotation(GetMapping.class).value()).containsExactly("/login-logs");
+        assertThat(page.getAnnotation(RequirePermission.class).value())
+                .isEqualTo("system:login-log:list");
+    }
+
+    private void createLoginLogTable() throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            statement.execute("""
+                    CREATE TABLE sys_login_log (
+                      id BIGINT NOT NULL PRIMARY KEY,
+                      username VARCHAR(64) NOT NULL,
+                      user_id BIGINT NULL,
+                      login_result VARCHAR(32) NOT NULL,
+                      failure_reason VARCHAR(255) NULL,
+                      ip VARCHAR(64) NULL,
+                      user_agent VARCHAR(512) NULL,
+                      login_at TIMESTAMP(6) NOT NULL
+                    )
+                    """);
+        }
+    }
+
+    private void insertLogin(
+            Long id,
+            String username,
+            Long userId,
+            String loginResult,
+            String failureReason,
+            String ip,
+            String userAgent,
+            LocalDateTime loginAt
+    ) {
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement("""
+                        INSERT INTO sys_login_log(
+                          id, username, user_id, login_result, failure_reason, ip, user_agent, login_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """)) {
+            statement.setLong(1, id);
+            statement.setString(2, username);
+            if (userId == null) {
+                statement.setNull(3, java.sql.Types.BIGINT);
+            } else {
+                statement.setLong(3, userId);
+            }
+            statement.setString(4, loginResult);
+            statement.setString(5, failureReason);
+            statement.setString(6, ip);
+            statement.setString(7, userAgent);
+            statement.setObject(8, loginAt);
+            assertThat(statement.executeUpdate()).isEqualTo(1);
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Could not seed login log", exception);
+        }
+    }
+
+    private List<String> allLoginRows() throws SQLException {
+        List<String> rows = new ArrayList<>();
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(
+                        "SELECT * FROM sys_login_log ORDER BY id");
+                ResultSet result = statement.executeQuery()) {
+            while (result.next()) {
+                rows.add(String.join(
+                        "|",
+                        String.valueOf(result.getLong("id")),
+                        result.getString("username"),
+                        String.valueOf(result.getObject("user_id", Long.class)),
+                        result.getString("login_result"),
+                        String.valueOf(result.getString("failure_reason")),
+                        String.valueOf(result.getString("ip")),
+                        String.valueOf(result.getString("user_agent")),
+                        result.getObject("login_at", LocalDateTime.class).toString()
+                ));
+            }
+        }
+        return rows;
+    }
+}
