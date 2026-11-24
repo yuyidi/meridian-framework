@@ -1,0 +1,335 @@
+package com.meridian.modules.system.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
+import com.meridian.modules.system.dto.OperationLogPageRequest;
+import com.meridian.modules.system.dto.OperationLogResponse;
+import com.meridian.modules.system.mapper.SysOperationLogMapper;
+import com.meridian.modules.system.web.OperationLogController;
+import com.meridian.platform.core.error.StandardErrorCode;
+import com.meridian.platform.core.exception.BusinessException;
+import com.meridian.platform.core.result.PageResult;
+import com.meridian.platform.core.result.Result;
+import com.meridian.platform.security.permission.RequirePermission;
+import java.lang.reflect.Method;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+class SystemOperationLogServiceTest {
+    private static final LocalDateTime OPERATION_AT = LocalDateTime.of(2026, 11, 24, 10, 0, 0);
+    private static final LocalDateTime RANGE_START = LocalDateTime.of(2026, 11, 1, 0, 0);
+    private static final LocalDateTime RANGE_END = LocalDateTime.of(2026, 11, 30, 23, 59, 59);
+
+    private DataSource dataSource;
+    private SystemOperationLogService service;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        JdbcDataSource h2DataSource = new JdbcDataSource();
+        h2DataSource.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
+        dataSource = h2DataSource;
+        createOperationLogTable();
+        MybatisSqlSessionFactoryBean factoryBean = new MybatisSqlSessionFactoryBean();
+        factoryBean.setDataSource(dataSource);
+        SqlSessionFactory factory = factoryBean.getObject();
+        factory.getConfiguration().setMapUnderscoreToCamelCase(true);
+        factory.getConfiguration().addMapper(SysOperationLogMapper.class);
+        SqlSessionTemplate template = new SqlSessionTemplate(factory);
+        service = new SystemOperationLogService(template.getMapper(SysOperationLogMapper.class));
+    }
+
+    @Test
+    void pageMapsIdsAndDatesCorrectly() {
+        insertOperation(
+                101L,
+                "trace-1",
+                55L,
+                "admin",
+                "用户管理",
+                "创建用户",
+                "POST",
+                "/api/system/users",
+                "{\"username\":\"new.user\"}",
+                "0",
+                null,
+                42L,
+                "127.0.0.1",
+                "Mozilla/5.0",
+                OPERATION_AT
+        );
+
+        PageResult<OperationLogResponse> result = service.pageOperationLogs(
+                new OperationLogPageRequest(null, null, null, null, null, null, 1L, 20L));
+
+        assertThat(result.getPage()).isEqualTo(1);
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotal()).isEqualTo(1);
+        assertThat(result.getRecords()).containsExactly(new OperationLogResponse(
+                "101",
+                "trace-1",
+                "55",
+                "admin",
+                "用户管理",
+                "创建用户",
+                "POST",
+                "/api/system/users",
+                "{\"username\":\"new.user\"}",
+                "0",
+                null,
+                42L,
+                "127.0.0.1",
+                "Mozilla/5.0",
+                "2026-11-24T10:00"
+        ));
+    }
+
+    @Test
+    void keywordFiltersUsernameModuleActionPathAndTraceId() {
+        insertOperation(1L, "trace-user", 1L, "admin", "用户管理", "创建用户", "POST", "/api/system/users", null, "0", null, 1L, "127.0.0.1", "agent", OPERATION_AT);
+        insertOperation(2L, "trace-role", 2L, "bob", "角色管理", "创建角色", "POST", "/api/system/roles", null, "0", null, 2L, "127.0.0.1", "agent", OPERATION_AT.plusMinutes(1));
+
+        assertThat(service.pageOperationLogs(request("admin")).getRecords())
+                .extracting(OperationLogResponse::id)
+                .containsExactly("1");
+        assertThat(service.pageOperationLogs(request("用户管理")).getRecords())
+                .extracting(OperationLogResponse::id)
+                .containsExactly("1");
+        assertThat(service.pageOperationLogs(request("创建角色")).getRecords())
+                .extracting(OperationLogResponse::id)
+                .containsExactly("2");
+        assertThat(service.pageOperationLogs(request("/api/system/roles")).getRecords())
+                .extracting(OperationLogResponse::id)
+                .containsExactly("2");
+        assertThat(service.pageOperationLogs(request("trace-role")).getRecords())
+                .extracting(OperationLogResponse::id)
+                .containsExactly("2");
+    }
+
+    @Test
+    void moduleAndActionFiltersWork() {
+        insertOperation(1L, "trace-1", 1L, "admin", "用户管理", "创建用户", "POST", "/api/system/users", null, "0", null, 1L, "127.0.0.1", "agent", OPERATION_AT);
+        insertOperation(2L, "trace-2", 1L, "admin", "用户管理", "删除用户", "DELETE", "/api/system/users/1", null, "0", null, 2L, "127.0.0.1", "agent", OPERATION_AT.plusMinutes(1));
+
+        PageResult<OperationLogResponse> byModule = service.pageOperationLogs(
+                new OperationLogPageRequest(null, "用户管理", null, null, null, null, 1L, 20L));
+        PageResult<OperationLogResponse> byAction = service.pageOperationLogs(
+                new OperationLogPageRequest(null, null, "删除用户", null, null, null, 1L, 20L));
+
+        assertThat(byModule.getTotal()).isEqualTo(2);
+        assertThat(byAction.getRecords()).extracting(OperationLogResponse::id).containsExactly("2");
+    }
+
+    @Test
+    void dateRangeIsInclusive() {
+        insertOperation(1L, "before", null, null, "系统配置", "更新配置", "PUT", "/api/system/configs", null, "0", null, 1L, "127.0.0.1", "agent", RANGE_START.minusSeconds(1));
+        insertOperation(2L, "start", null, null, "系统配置", "更新配置", "PUT", "/api/system/configs", null, "0", null, 1L, "127.0.0.1", "agent", RANGE_START);
+        insertOperation(3L, "after", null, null, "系统配置", "更新配置", "PUT", "/api/system/configs", null, "0", null, 1L, "127.0.0.1", "agent", RANGE_END.plusSeconds(1));
+        insertOperation(4L, "end", null, null, "系统配置", "更新配置", "PUT", "/api/system/configs", null, "0", null, 1L, "127.0.0.1", "agent", RANGE_END);
+
+        PageResult<OperationLogResponse> result = service.pageOperationLogs(
+                new OperationLogPageRequest(null, null, null, null, RANGE_START, RANGE_END, 1L, 20L));
+
+        assertThat(result.getRecords()).extracting(OperationLogResponse::id).containsExactly("4", "2");
+    }
+
+    @Test
+    void invalidDateOrderIsRejected() {
+        assertThatThrownBy(() -> service.pageOperationLogs(
+                new OperationLogPageRequest(null, null, null, null, RANGE_END, RANGE_START, 1L, 20L)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getMessage()).isEqualTo("startTime must not be later than endTime");
+                });
+    }
+
+    @Test
+    void pageSizeIsCappedAt200() {
+        for (long id = 1; id <= 201; id++) {
+            insertOperation(
+                    id,
+                    "trace-" + id,
+                    id,
+                    "user-" + id,
+                    "用户管理",
+                    "创建用户",
+                    "POST",
+                    "/api/system/users",
+                    null,
+                    "0",
+                    null,
+                    id,
+                    "127.0.0.1",
+                    "Agent",
+                    OPERATION_AT.plusNanos(id)
+            );
+        }
+
+        PageResult<OperationLogResponse> result = service.pageOperationLogs(
+                new OperationLogPageRequest(null, null, null, null, null, null, 1L, 500L));
+
+        assertThat(result.getSize()).isEqualTo(200);
+        assertThat(result.getTotal()).isEqualTo(201);
+        assertThat(result.getRecords()).hasSize(200);
+        assertThat(result.getRecords().get(0).id()).isEqualTo("201");
+        assertThat(result.getRecords().get(199).id()).isEqualTo("2");
+    }
+
+    @Test
+    void pageIsReadOnlyAndDoesNotMutateOperationLogData() throws Exception {
+        insertOperation(101L, "trace-1", 1L, "admin", "系统配置", "更新配置", "PUT", "/api/system/configs", "{}", "0", null, 10L, "127.0.0.1", "agent", OPERATION_AT);
+        List<String> before = allOperationRows();
+
+        service.pageOperationLogs(new OperationLogPageRequest(null, null, null, null, null, null, 1L, 20L));
+
+        assertThat(allOperationRows()).isEqualTo(before);
+    }
+
+    @Test
+    void controllerExposesOperationLogPageWithPermissionAndSuccessContract() throws Exception {
+        OperationLogController controller = new OperationLogController(service);
+
+        Result<PageResult<OperationLogResponse>> result = controller.page(
+                new OperationLogPageRequest(null, null, null, null, null, null, 1L, 20L));
+
+        assertThat(result.getCode()).isEqualTo(0);
+        assertThat(result.getData().getRecords()).isEmpty();
+        assertThat(result.getData().getTotal()).isZero();
+        assertThat(controller.getClass().getAnnotation(RestController.class)).isNotNull();
+        assertThat(controller.getClass().getAnnotation(RequestMapping.class).value())
+                .containsExactly("/api/system");
+        Method page = OperationLogController.class.getMethod("page", OperationLogPageRequest.class);
+        assertThat(page.getAnnotation(GetMapping.class).value()).containsExactly("/operation-logs");
+        assertThat(page.getAnnotation(RequirePermission.class).value())
+                .isEqualTo("system:operation-log:list");
+    }
+
+    private OperationLogPageRequest request(String keyword) {
+        return new OperationLogPageRequest(keyword, null, null, null, null, null, 1L, 20L);
+    }
+
+    private void createOperationLogTable() throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            statement.execute("""
+                    CREATE TABLE sys_operation_log (
+                      id BIGINT NOT NULL PRIMARY KEY,
+                      trace_id VARCHAR(64) NULL,
+                      user_id BIGINT NULL,
+                      username VARCHAR(64) NULL,
+                      module VARCHAR(64) NOT NULL,
+                      action VARCHAR(128) NOT NULL,
+                      method VARCHAR(16) NOT NULL,
+                      path VARCHAR(512) NOT NULL,
+                      request_params TEXT NULL,
+                      response_code VARCHAR(64) NULL,
+                      error_message VARCHAR(1000) NULL,
+                      cost_ms BIGINT NOT NULL,
+                      ip VARCHAR(64) NULL,
+                      user_agent VARCHAR(512) NULL,
+                      operation_at TIMESTAMP(6) NOT NULL
+                    )
+                    """);
+        }
+    }
+
+    private void insertOperation(
+            Long id,
+            String traceId,
+            Long userId,
+            String username,
+            String module,
+            String action,
+            String method,
+            String path,
+            String requestParams,
+            String responseCode,
+            String errorMessage,
+            Long costMs,
+            String ip,
+            String userAgent,
+            LocalDateTime operationAt
+    ) {
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement("""
+                        INSERT INTO sys_operation_log(
+                          id, trace_id, user_id, username, module, action, method, path,
+                          request_params, response_code, error_message, cost_ms, ip, user_agent, operation_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """)) {
+            statement.setLong(1, id);
+            statement.setString(2, traceId);
+            setNullableLong(statement, 3, userId);
+            statement.setString(4, username);
+            statement.setString(5, module);
+            statement.setString(6, action);
+            statement.setString(7, method);
+            statement.setString(8, path);
+            statement.setString(9, requestParams);
+            statement.setString(10, responseCode);
+            statement.setString(11, errorMessage);
+            statement.setLong(12, costMs);
+            statement.setString(13, ip);
+            statement.setString(14, userAgent);
+            statement.setObject(15, operationAt);
+            assertThat(statement.executeUpdate()).isEqualTo(1);
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Could not seed operation log", exception);
+        }
+    }
+
+    private void setNullableLong(PreparedStatement statement, int index, Long value) throws SQLException {
+        if (value == null) {
+            statement.setNull(index, java.sql.Types.BIGINT);
+        } else {
+            statement.setLong(index, value);
+        }
+    }
+
+    private List<String> allOperationRows() throws SQLException {
+        List<String> rows = new ArrayList<>();
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(
+                        "SELECT * FROM sys_operation_log ORDER BY id");
+                ResultSet result = statement.executeQuery()) {
+            while (result.next()) {
+                rows.add(String.join(
+                        "|",
+                        String.valueOf(result.getLong("id")),
+                        String.valueOf(result.getString("trace_id")),
+                        String.valueOf(result.getObject("user_id", Long.class)),
+                        String.valueOf(result.getString("username")),
+                        String.valueOf(result.getString("module")),
+                        String.valueOf(result.getString("action")),
+                        String.valueOf(result.getString("method")),
+                        String.valueOf(result.getString("path")),
+                        String.valueOf(result.getString("request_params")),
+                        String.valueOf(result.getString("response_code")),
+                        String.valueOf(result.getString("error_message")),
+                        String.valueOf(result.getLong("cost_ms")),
+                        String.valueOf(result.getString("ip")),
+                        String.valueOf(result.getString("user_agent")),
+                        result.getObject("operation_at", LocalDateTime.class).toString()
+                ));
+            }
+        }
+        return rows;
+    }
+}

@@ -1,5 +1,6 @@
 package com.meridian.modules.system.web;
 
+import com.meridian.modules.system.annotation.OperationLog;
 import com.meridian.modules.system.dto.MenuCreateRequest;
 import com.meridian.modules.system.dto.MenuDetailResponse;
 import com.meridian.modules.system.dto.MenuUpdateRequest;
@@ -32,18 +33,21 @@ public class MenuAdminController {
         return Result.success(menuService.listManagementTree());
     }
 
+    @OperationLog(module = "菜单管理", action = "创建菜单")
     @PostMapping("/menus")
     @RequirePermission("system:menu:create")
     public Result<MenuDetailResponse> create(@Valid @RequestBody MenuCreateRequest request) {
         return Result.success(menuService.create(request));
     }
 
+    @OperationLog(module = "菜单管理", action = "更新菜单")
     @PutMapping("/menus/{id}")
     @RequirePermission("system:menu:update")
     public Result<MenuDetailResponse> update(@PathVariable Long id, @Valid @RequestBody MenuUpdateRequest request) {
         return Result.success(menuService.update(id, request));
     }
 
+    @OperationLog(module = "菜单管理", action = "删除菜单")
     @DeleteMapping("/menus/{id}")
     @RequirePermission("system:menu:delete")
     public Result<Void> delete(@PathVariable Long id) {

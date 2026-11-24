@@ -1,5 +1,6 @@
 package com.meridian.modules.system.web;
 
+import com.meridian.modules.system.annotation.OperationLog;
 import com.meridian.modules.system.dto.OrgCreateRequest;
 import com.meridian.modules.system.dto.OrgDetailResponse;
 import com.meridian.modules.system.dto.OrgTreeResponse;
@@ -33,18 +34,21 @@ public class OrganizationController {
         return Result.success(organizationService.listTree());
     }
 
+    @OperationLog(module = "组织管理", action = "创建组织")
     @PostMapping("/orgs")
     @RequirePermission("system:org:create")
     public Result<OrgDetailResponse> create(@Valid @RequestBody OrgCreateRequest request) {
         return Result.success(organizationService.create(request));
     }
 
+    @OperationLog(module = "组织管理", action = "更新组织")
     @PutMapping("/orgs/{id}")
     @RequirePermission("system:org:update")
     public Result<OrgDetailResponse> update(@PathVariable Long id, @Valid @RequestBody OrgUpdateRequest request) {
         return Result.success(organizationService.update(id, request));
     }
 
+    @OperationLog(module = "组织管理", action = "删除组织")
     @DeleteMapping("/orgs/{id}")
     @RequirePermission("system:org:delete")
     public Result<Void> delete(@PathVariable Long id) {

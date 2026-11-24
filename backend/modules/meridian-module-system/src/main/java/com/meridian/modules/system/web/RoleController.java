@@ -1,5 +1,6 @@
 package com.meridian.modules.system.web;
 
+import com.meridian.modules.system.annotation.OperationLog;
 import com.meridian.modules.system.dto.RoleCreateRequest;
 import com.meridian.modules.system.dto.RoleDetailResponse;
 import com.meridian.modules.system.dto.RoleMenuAssignRequest;
@@ -45,12 +46,14 @@ public class RoleController {
         return Result.success(roleService.listRoles());
     }
 
+    @OperationLog(module = "角色管理", action = "创建角色")
     @PostMapping("/roles")
     @RequirePermission("system:role:create")
     public Result<RoleDetailResponse> create(@Valid @RequestBody RoleCreateRequest request) {
         return Result.success(roleAdminService.create(request));
     }
 
+    @OperationLog(module = "角色管理", action = "更新角色")
     @PutMapping("/roles/{id}")
     @RequirePermission("system:role:update")
     public Result<RoleDetailResponse> update(
@@ -60,6 +63,7 @@ public class RoleController {
         return Result.success(roleAdminService.update(id, request));
     }
 
+    @OperationLog(module = "角色管理", action = "删除角色")
     @DeleteMapping("/roles/{id}")
     @RequirePermission("system:role:delete")
     public Result<Void> delete(@PathVariable Long id) {
@@ -73,6 +77,7 @@ public class RoleController {
         return Result.success(roleService.getRoleMenus(roleId));
     }
 
+    @OperationLog(module = "角色管理", action = "分配菜单")
     @PutMapping("/roles/{roleId}/menus")
     @RequirePermission("system:role:assign-menu")
     public Result<Void> assignRoleMenus(

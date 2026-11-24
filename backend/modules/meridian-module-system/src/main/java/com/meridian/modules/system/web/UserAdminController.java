@@ -1,5 +1,6 @@
 package com.meridian.modules.system.web;
 
+import com.meridian.modules.system.annotation.OperationLog;
 import com.meridian.modules.system.dto.UserCreateRequest;
 import com.meridian.modules.system.dto.UserDetailResponse;
 import com.meridian.modules.system.dto.UserPageRequest;
@@ -55,12 +56,14 @@ public class UserAdminController {
         return Result.success(userAdminService.detail(id));
     }
 
+    @OperationLog(module = "用户管理", action = "创建用户")
     @PostMapping("/users")
     @RequirePermission("system:user:create")
     public Result<UserDetailResponse> create(@Valid @RequestBody UserCreateRequest request) {
         return Result.success(userAdminService.create(request));
     }
 
+    @OperationLog(module = "用户管理", action = "更新用户")
     @PutMapping("/users/{id}")
     @RequirePermission("system:user:update")
     public Result<UserDetailResponse> update(
@@ -70,6 +73,7 @@ public class UserAdminController {
         return Result.success(userAdminService.update(id, request));
     }
 
+    @OperationLog(module = "用户管理", action = "删除用户")
     @DeleteMapping("/users/{id}")
     @RequirePermission("system:user:delete")
     public Result<Void> delete(@PathVariable Long id) {
@@ -77,6 +81,7 @@ public class UserAdminController {
         return Result.success();
     }
 
+    @OperationLog(module = "用户管理", action = "修改状态")
     @PatchMapping("/users/{id}/status")
     @RequirePermission("system:user:update")
     public Result<Void> changeStatus(
@@ -87,6 +92,7 @@ public class UserAdminController {
         return Result.success();
     }
 
+    @OperationLog(module = "用户管理", action = "重置密码")
     @PatchMapping("/users/{id}/password")
     @RequirePermission("system:user:reset-password")
     public Result<Void> resetPassword(
@@ -97,6 +103,7 @@ public class UserAdminController {
         return Result.success();
     }
 
+    @OperationLog(module = "用户管理", action = "分配角色")
     @PutMapping("/users/{userId}/roles")
     @RequirePermission("system:user:assign-role")
     public Result<Void> assignUserRoles(

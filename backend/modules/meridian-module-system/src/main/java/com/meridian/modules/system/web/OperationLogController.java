@@ -1,0 +1,27 @@
+package com.meridian.modules.system.web;
+
+import com.meridian.modules.system.dto.OperationLogPageRequest;
+import com.meridian.modules.system.dto.OperationLogResponse;
+import com.meridian.modules.system.service.SystemOperationLogService;
+import com.meridian.platform.core.result.PageResult;
+import com.meridian.platform.core.result.Result;
+import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/system")
+public class OperationLogController {
+    private final SystemOperationLogService operationLogService;
+
+    public OperationLogController(SystemOperationLogService operationLogService) {
+        this.operationLogService = operationLogService;
+    }
+
+    @GetMapping("/operation-logs")
+    @RequirePermission("system:operation-log:list")
+    public Result<PageResult<OperationLogResponse>> page(OperationLogPageRequest request) {
+        return Result.success(operationLogService.pageOperationLogs(request));
+    }
+}

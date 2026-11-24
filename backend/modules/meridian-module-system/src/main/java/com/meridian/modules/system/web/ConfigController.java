@@ -1,5 +1,6 @@
 package com.meridian.modules.system.web;
 
+import com.meridian.modules.system.annotation.OperationLog;
 import com.meridian.modules.system.dto.ConfigResponse;
 import com.meridian.modules.system.dto.ConfigUpdateRequest;
 import com.meridian.modules.system.service.SystemConfigService;
@@ -28,6 +29,7 @@ public class ConfigController {
         return Result.success(configService.listConfigs());
     }
 
+    @OperationLog(module = "系统配置", action = "更新配置")
     @PutMapping("/configs")
     @RequirePermission("system:config:update")
     public Result<Void> update(@Valid @RequestBody ConfigUpdateRequest request) {
