@@ -12,9 +12,8 @@ INSERT INTO sys_menu(id, parent_id, name, type, route_path, component_key, permi
 VALUES (5, 2, '修改密码', 3, NULL, NULL, 'profile:self:change-password', NULL, 5, 1, 1);
 
 INSERT IGNORE INTO sys_role_menu(id, role_id, menu_id)
-SELECT 2000 + menu.id, 1, menu.id
-FROM sys_menu menu
-WHERE menu.id IN (5, 115, 116, 117, 150);
+VALUES
+  (2024, 1, 5), (2115, 1, 115), (2116, 1, 116), (2117, 1, 117), (2150, 1, 150);
 
 INSERT IGNORE INTO sys_role_menu(id, role_id, menu_id)
 VALUES

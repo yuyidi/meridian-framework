@@ -186,6 +186,12 @@ class RbacAuthorizationIntegrationTests {
                 .andReturn();
         assertThat(toSet(data(adminPermissionsResult))).isEqualTo(ALL_SEEDED_PERMISSIONS);
 
+        // The V5 seed must preserve the explicit SUPER_ADMIN grant for the change-password action.
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_role_menu WHERE role_id = 1 AND menu_id = 5",
+                Long.class
+        )).isEqualTo(1L);
+
         // The user selector masks contact PII at the response boundary.
         MvcResult usersResult = getJson(
                         "/api/system/users?keyword=" + URLEncoder.encode(
