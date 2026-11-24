@@ -6,6 +6,7 @@ import type { ProfileResponse } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import PageHeader from '@/components/business/PageHeader.vue';
+import { useToast } from '@/lib/toast';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePermissionStore } from '@/stores/permission-store';
 import { useUserStore } from '@/stores/user-store';
@@ -14,6 +15,7 @@ const router = useRouter();
 const authStore = useAuthStore();
 const userStore = useUserStore();
 const permissionStore = usePermissionStore();
+const toast = useToast();
 
 const profile = ref<ProfileResponse | null>(
   userStore.user as ProfileResponse | null,
@@ -108,6 +110,7 @@ async function submitProfileUpdate() {
     profile.value = updatedProfile;
     userStore.setProfile(updatedProfile);
     editOpen.value = false;
+    toast.success('资料已更新');
   } catch (error) {
     profileError.value = error instanceof Error ? error.message : '个人资料更新失败';
   } finally {

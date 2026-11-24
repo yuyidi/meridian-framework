@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import AppShell from './AppShell.vue';
+import ToastViewport from '@/components/business/ToastViewport.vue';
 import { useUserStore } from '@/stores/user-store';
 import { describe, expect, it } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -39,5 +40,6 @@ describe('AppShell', () => {
     expect(wrapper.find('[data-testid="router-view"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="current-user"]').text()).toContain('Administrator');
     expect(wrapper.find('[data-testid="logout-button"]').exists()).toBe(true);
+    expect(wrapper.findComponent(ToastViewport).exists()).toBe(true);
   });
 });

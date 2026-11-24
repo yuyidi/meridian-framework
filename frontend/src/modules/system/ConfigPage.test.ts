@@ -5,6 +5,7 @@ import { defineComponent } from 'vue';
 import ConfigPage from './ConfigPage.vue';
 import { usePermissionStore } from '@/stores/permission-store';
 import { loadConfigs, updateConfigs } from '@/api/system/config';
+import StateMessage from '@/components/business/StateMessage.vue';
 import type { ConfigResponse } from '@/api/system/types';
 
 vi.mock('@/api/system/config', () => ({
@@ -145,6 +146,18 @@ describe('ConfigPage', () => {
     ]);
     expect(loadConfigs).toHaveBeenCalledTimes(2);
     expect(wrapper.text()).toContain('Meridian Enterprise Framework');
+  });
+
+  it('renders page load errors with StateMessage', async () => {
+    vi.mocked(loadConfigs).mockRejectedValue(new Error('config load failed'));
+    const wrapper = mountConfigPage();
+
+    await flushPromises();
+
+    expect(wrapper.findComponent(StateMessage).props()).toMatchObject({
+      state: 'error',
+      message: 'config load failed',
+    });
   });
 
   it('shows backend update errors inline', async () => {

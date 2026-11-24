@@ -54,7 +54,7 @@ const page: PageResult<OperationLogResponse> = {
 };
 
 
-const FormDrawerStub = defineComponent({
+const DetailDrawerStub = defineComponent({
   props: {
     open: { type: Boolean, required: true },
     title: { type: String, required: true },
@@ -63,7 +63,7 @@ const FormDrawerStub = defineComponent({
   },
   emits: ['close', 'submit'],
   template: `
-    <div v-if="open" data-testid="operation-form-drawer">
+    <div v-if="open" data-testid="operation-detail-drawer">
       <p data-testid="operation-form-title">{{ title }}</p>
       <form :data-testid="formTestId" @submit.prevent="$emit('submit')">
         <slot />
@@ -84,7 +84,7 @@ function mountOperationLogPage(
   return mount(OperationLogPage, {
     global: {
       plugins: [pinia],
-      stubs: { FormDrawer: FormDrawerStub },
+      stubs: { DetailDrawer: DetailDrawerStub },
     },
   });
 }

@@ -5,7 +5,7 @@ import type { OperationLogPageRequest, OperationLogResponse, PageResult } from '
 import { Button } from '@/components/ui/button';
 import DataTable from '@/components/business/DataTable.vue';
 import DataToolbar from '@/components/business/DataToolbar.vue';
-import FormDrawer from '@/components/business/FormDrawer.vue';
+import DetailDrawer from '@/components/business/DetailDrawer.vue';
 import PageHeader from '@/components/business/PageHeader.vue';
 import PaginationBar from '@/components/business/PaginationBar.vue';
 
@@ -234,10 +234,10 @@ onMounted(refreshOperationLogs);
       @update:page="changePage"
     />
 
-    <FormDrawer
+    <DetailDrawer
       :open="detailOpen"
       title="操作日志详情"
-      form-test-id="operation-detail-form"
+
       @close="closeDetail"
     >
       <div class="space-y-5">
@@ -291,11 +291,6 @@ onMounted(refreshOperationLogs);
         </div>
       </div>
 
-      <template #footer>
-        <Button type="button" variant="outline" @click="closeDetail">
-          关闭
-        </Button>
-      </template>
-    </FormDrawer>
+    </DetailDrawer>
   </section>
 </template>

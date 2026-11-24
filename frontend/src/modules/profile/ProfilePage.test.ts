@@ -4,10 +4,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import ProfilePage from './ProfilePage.vue';
 import { changePassword, loadProfile, updateProfile } from '@/api/me';
+import { useToast } from '@/lib/toast';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePermissionStore } from '@/stores/permission-store';
 import { useUserStore } from '@/stores/user-store';
 import type { ProfileResponse } from '@/api/types';
+
+vi.mock('@/lib/toast', () => ({ useToast: vi.fn() }));
+
+const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn(), toasts: [] };
 
 vi.mock('@/api/me', () => ({
   loadProfile: vi.fn(),
@@ -64,6 +69,10 @@ async function mountProfilePage(
 describe('ProfilePage', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
+    vi.mocked(useToast).mockReset().mockReturnValue(toast as unknown as ReturnType<typeof useToast>);
+    toast.success.mockReset();
+    toast.error.mockReset();
+    toast.info.mockReset();
     vi.mocked(loadProfile).mockReset();
     vi.mocked(updateProfile).mockReset();
     vi.mocked(changePassword).mockReset();
@@ -98,6 +107,7 @@ describe('ProfilePage', () => {
     const userStore = useUserStore();
     expect(userStore.user).toEqual(updatedProfile);
     expect(wrapper.text()).toContain('Updated Member');
+    expect(toast.success).toHaveBeenCalledWith('资料已更新');
   });
 
   it('hides profile editing for view-only users', async () => {

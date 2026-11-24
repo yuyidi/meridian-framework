@@ -9,6 +9,7 @@ import DataTable from '@/components/business/DataTable.vue';
 import DataToolbar from '@/components/business/DataToolbar.vue';
 import FormDrawer from '@/components/business/FormDrawer.vue';
 import PageHeader from '@/components/business/PageHeader.vue';
+import StateMessage from '@/components/business/StateMessage.vue';
 import { usePermissionStore } from '@/stores/permission-store';
 
 const EDITABLE_CONFIG_KEYS = new Set(['site.name', 'system.default-home']);
@@ -149,11 +150,16 @@ onMounted(refreshConfigs);
       placeholder="搜索配置名称、键、值或说明"
     />
 
+    <StateMessage
+      v-if="pageError"
+      state="error"
+      :message="pageError"
+    />
+
     <DataTable
       :columns="columns"
       :rows="visibleRows"
       :loading="loading"
-      :error="pageError ?? undefined"
       empty="暂无系统配置"
     >
       <template #cell-configValue="{ row }">

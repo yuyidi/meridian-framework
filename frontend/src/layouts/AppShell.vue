@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import AppMenu from '@/components/business/AppMenu.vue';
+import ToastViewport from '@/components/business/ToastViewport.vue';
 import { logout } from '@/api/auth';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePermissionStore } from '@/stores/permission-store';
@@ -60,6 +61,7 @@ async function logoutAndRedirect() {
         </div>
       </header>
       <main data-testid="app-main" class="flex-1 p-4 sm:p-6"><RouterView /></main>
+      <ToastViewport />
     </div>
   </div>
 </template>
