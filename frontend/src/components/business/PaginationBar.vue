@@ -22,7 +22,7 @@ const nextDisabled = computed(() => props.page >= totalPages.value);
 
 <template>
   <nav aria-label="Pagination" class="mt-4 flex flex-col items-center justify-between gap-3 sm:flex-row">
-    <p class="text-sm text-text-secondary">Page {{ page }} of {{ totalPages }}</p>
+    <p data-testid="pagination-summary" class="text-sm text-text-secondary">第 {{ page }} / {{ totalPages }} 页 · 共 {{ total }} 条</p>
     <div class="flex items-center gap-2">
       <button
         type="button"

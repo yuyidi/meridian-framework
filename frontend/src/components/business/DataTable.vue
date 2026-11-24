@@ -12,11 +12,20 @@ withDefaults(defineProps<{
   loading?: boolean;
   error?: string;
   empty?: string;
+  density?: 'comfortable' | 'compact';
+  caption?: string;
 }>(), {
   loading: false,
   error: undefined,
   empty: 'No data',
+  density: 'comfortable',
+  caption: undefined,
 });
+
+const densityClasses: Record<'comfortable' | 'compact', string> = {
+  comfortable: 'px-4 py-3',
+  compact: 'px-3 py-2',
+};
 
 const alignClasses: Record<NonNullable<DataTableColumn['align']>, string> = {
   left: 'text-left',
@@ -39,7 +48,8 @@ function displayValue(value: unknown): string {
   <div class="overflow-hidden rounded-[var(--radius-card)] border border-border-default bg-surface-raised shadow-[var(--shadow-card)]">
     <div class="overflow-x-auto">
       <table class="w-full border-collapse text-sm" :aria-busy="loading ? 'true' : undefined">
-        <thead>
+        <thead class="sticky top-0 z-10">
+          <caption v-if="caption" class="sr-only">{{ caption }}</caption>
           <tr class="border-b border-border-default bg-surface-subtle">
             <th
               v-for="column in columns"
@@ -60,7 +70,7 @@ function displayValue(value: unknown): string {
               <td
                 v-for="column in columns"
                 :key="column.key"
-                :class="['px-4 py-3 align-middle text-text-primary', alignClasses[column.align ?? 'left']]"
+                :class="[densityClasses[density], 'align-middle text-text-primary', alignClasses[column.align ?? 'left']]"
               >
                 <slot
                   :name="`cell-${column.key}`"

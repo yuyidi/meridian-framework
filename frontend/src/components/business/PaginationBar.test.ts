@@ -12,7 +12,8 @@ describe('PaginationBar', () => {
     const next = wrapper.find('[data-testid="pagination-next"]');
     expect(previous.attributes('disabled')).toBeUndefined();
     expect(next.attributes('disabled')).toBeUndefined();
-    expect(wrapper.text()).toContain('Page 2 of 3');
+    expect(wrapper.find('[data-testid="pagination-summary"]').text())
+      .toBe('第 2 / 3 页 · 共 25 条');
 
     await next.trigger('click');
     expect(wrapper.emitted('update:page')?.at(-1)).toEqual([3]);
