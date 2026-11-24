@@ -75,6 +75,10 @@ The initializer runs only when there are no active users in `sys_user` and the `
 
 See [docs/authorization.md](docs/authorization.md) for the role/menu/permission model, frontend route and button behavior, backend enforcement, assignment APIs, and Milestone 4 boundary.
 
+## System management
+
+See [docs/system-management.md](docs/system-management.md) for organization, role, menu, and user management rules, APIs, built-in protections, PII masking, and the Milestone 4B boundary.
+
 ## 配置与迁移
 
 - 基础 `application.yml` 不包含本地数据库凭据，并默认关闭 Flyway。
