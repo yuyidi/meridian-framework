@@ -18,7 +18,7 @@ describe('StatusBadge', () => {
   });
 });
 
-describe('StatusBadge custom labels', () => {
+describe('StatusBadge custom labels and tones', () => {
   it('renders a custom success label while preserving the enabled state', () => {
     const badge = mount(StatusBadge, { props: { status: 1, label: '成功' } });
     expect(badge.text()).toBe('成功');
@@ -29,5 +29,18 @@ describe('StatusBadge custom labels', () => {
     const badge = mount(StatusBadge, { props: { status: 0, label: '失败' } });
     expect(badge.text()).toBe('失败');
     expect(badge.attributes('data-state')).toBe('disabled');
+  });
+
+  it('supports warning, danger, and info tones', () => {
+    const warning = mount(StatusBadge, { props: { status: 1, label: '警告', tone: 'warning' } });
+    const danger = mount(StatusBadge, { props: { status: 0, label: '错误', tone: 'danger' } });
+    const info = mount(StatusBadge, { props: { status: 1, label: '信息', tone: 'info' } });
+
+    expect(warning.attributes('class')).toContain('bg-[var(--color-warning-subtle)]');
+    expect(warning.attributes('class')).toContain('text-[var(--color-warning)]');
+    expect(danger.attributes('class')).toContain('bg-[var(--color-danger-subtle)]');
+    expect(danger.attributes('class')).toContain('text-[var(--color-danger)]');
+    expect(info.attributes('class')).toContain('bg-[var(--color-info-subtle)]');
+    expect(info.attributes('class')).toContain('text-[var(--color-info)]');
   });
 });
