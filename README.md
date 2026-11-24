@@ -83,6 +83,10 @@ See [docs/system-management.md](docs/system-management.md) for organization, rol
 
 See [docs/profile-and-logs.md](docs/profile-and-logs.md) for system configuration, login/operation logs, profile editing, password change, and Playwright browser regression testing.
 
+## Workbench design system
+
+See [docs/workbench-design-system.md](docs/workbench-design-system.md) for design tokens, AppShell, page headers, toolbars, tables, pagination, state messages, drawers, dialogs, and toast feedback.
+
 ## 配置与迁移
 
 - 基础 `application.yml` 不包含本地数据库凭据，并默认关闭 Flyway。
