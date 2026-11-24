@@ -59,6 +59,7 @@ class RbacAuthorizationIntegrationTests {
             "system:user:update",
             "system:user:delete",
             "system:user:assign-role",
+            "system:user:reset-password",
             "system:role:list",
             "system:role:create",
             "system:role:update",
@@ -152,7 +153,7 @@ class RbacAuthorizationIntegrationTests {
         assertThat(childIds(findMenu(adminMenus, "1").path("children"))).isEmpty();
         assertThat(childIds(findMenu(adminMenus, "2").path("children"))).containsExactly("3", "4");
         assertThat(childIds(findMenu(adminMenus, "100").path("children"))).containsExactly("101", "102", "103", "104");
-        assertThat(childIds(findMenu(adminMenus, "101").path("children"))).containsExactly("110", "111", "112", "113");
+        assertThat(childIds(findMenu(adminMenus, "101").path("children"))).containsExactly("110", "111", "112", "113", "114");
         assertThat(childIds(findMenu(adminMenus, "102").path("children"))).containsExactly("120", "121", "122", "123");
         assertThat(childIds(findMenu(adminMenus, "103").path("children"))).containsExactly("130", "131", "132");
         assertThat(childIds(findMenu(adminMenus, "104").path("children"))).containsExactly("140", "141", "142");
