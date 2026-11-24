@@ -10,6 +10,10 @@
   --color-text-tertiary: var(--color-text-tertiary);
   --color-border-default: var(--color-border-default);
   --color-primary: var(--color-primary);
+  --color-danger: var(--color-danger);
+  --color-danger-hover: var(--color-danger-hover);
+  --color-success: var(--color-success);
+  --color-success-subtle: var(--color-success-subtle);
 }
 
 body {
