@@ -69,7 +69,7 @@ function close() {
         aria-modal="true"
         :aria-labelledby="titleId"
         tabindex="-1"
-        class="flex h-full w-full max-w-xl flex-col bg-surface-raised shadow-[var(--shadow-card)] outline-none"
+        class="flex h-full w-full max-w-xl flex-col bg-surface-raised shadow-[var(--shadow-raised)] outline-none"
       >
         <header class="flex items-start justify-between border-b border-border-default px-6 py-5">
           <div>

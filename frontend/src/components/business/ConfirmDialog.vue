@@ -73,7 +73,7 @@ function cancel() {
         :aria-labelledby="titleId"
         :aria-describedby="description ? descriptionId : undefined"
         tabindex="-1"
-        class="w-full max-w-md rounded-[var(--radius-card)] bg-surface-raised p-6 shadow-[var(--shadow-card)] outline-none"
+        class="w-full max-w-md rounded-[var(--radius-card)] bg-surface-raised p-6 shadow-[var(--shadow-raised)] outline-none"
       >
         <h2 :id="titleId" class="text-lg font-semibold text-text-primary">{{ title }}</h2>
         <p
