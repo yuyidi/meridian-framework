@@ -39,12 +39,12 @@ async function logoutAndRedirect() {
 
 <template>
   <div class="flex min-h-screen bg-surface-base">
-    <aside class="hidden w-64 shrink-0 border-r border-border-default bg-surface-raised p-4 md:block">
+    <aside data-testid="app-sidebar" class="hidden w-64 shrink-0 border-r border-border-default bg-surface-raised p-4 md:block">
       <p class="text-sm font-semibold">Meridian</p>
       <AppMenu class="mt-6 text-sm" />
     </aside>
     <div class="flex min-w-0 flex-1 flex-col">
-      <header class="flex h-14 items-center justify-between border-b border-border-default bg-surface-raised px-5">
+      <header data-testid="app-header" class="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border-default bg-surface-raised px-5">
         <span class="text-sm font-medium">企业工作台</span>
         <div class="flex items-center gap-3">
           <span data-testid="current-user" class="text-sm text-text-secondary">{{ displayName }}</span>
@@ -59,7 +59,7 @@ async function logoutAndRedirect() {
           </button>
         </div>
       </header>
-      <main class="flex-1 p-6"><RouterView /></main>
+      <main data-testid="app-main" class="flex-1 p-4 sm:p-6"><RouterView /></main>
     </div>
   </div>
 </template>
