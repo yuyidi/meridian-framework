@@ -44,15 +44,24 @@ defineEmits<{
         @input="$emit('update:search', ($event.target as HTMLInputElement).value)"
       >
     </div>
-    <div class="flex items-center justify-end gap-3">
-      <span
-        v-if="loading"
-        role="status"
-        aria-live="polite"
-        class="text-sm text-text-secondary"
-      >Searching…</span>
-      <div data-testid="toolbar-action" class="flex items-center gap-3">
-        <slot name="action" />
+    <div class="flex flex-col gap-3 sm:items-end">
+      <div
+        v-if="$slots.filters"
+        data-testid="toolbar-filters"
+        class="flex flex-wrap items-center gap-2"
+      >
+        <slot name="filters" />
+      </div>
+      <div class="flex items-center justify-end gap-3">
+        <span
+          v-if="loading"
+          role="status"
+          aria-live="polite"
+          class="text-sm text-text-secondary"
+        >Searching…</span>
+        <div data-testid="toolbar-action" class="flex items-center gap-3">
+          <slot name="action" />
+        </div>
       </div>
     </div>
   </form>

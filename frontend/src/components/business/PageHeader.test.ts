@@ -12,8 +12,10 @@ describe('PageHeader', () => {
       slots: { action: '<button type="button">New user</button>' },
     });
 
-    expect(wrapper.find('h1').text()).toBe('System Users');
-    expect(wrapper.find('p').text()).toBe('Manage accounts, roles, and access.');
-    expect(wrapper.find('button').text()).toBe('New user');
+    expect(wrapper.find('[data-testid="page-header"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="page-header-title"]').text()).toBe('System Users');
+    expect(wrapper.find('[data-testid="page-header-description"]').text())
+      .toBe('Manage accounts, roles, and access.');
+    expect(wrapper.find('[data-testid="page-header-action"]').text()).toBe('New user');
   });
 });
