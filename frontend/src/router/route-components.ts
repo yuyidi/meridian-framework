@@ -1,15 +1,18 @@
 import { markRaw, type Component } from 'vue';
 import WorkbenchPage from '@/modules/dashboard/WorkbenchPage.vue';
 import ProfilePage from '@/modules/profile/ProfilePage.vue';
-import SystemPlaceholderPage from '@/modules/system/SystemPlaceholderPage.vue';
+import UserManagementPage from '@/modules/system/UserManagementPage.vue';
+import RoleManagementPage from '@/modules/system/RoleManagementPage.vue';
+import MenuManagementPage from '@/modules/system/MenuManagementPage.vue';
+import OrganizationManagementPage from '@/modules/system/OrganizationManagementPage.vue';
 
 export const authorizationComponentMap = new Map<string, Component>([
   ['dashboard/workbench', markRaw(WorkbenchPage)],
   ['profile/index', markRaw(ProfilePage)],
-  ['system/users/index', markRaw(SystemPlaceholderPage)],
-  ['system/roles/index', markRaw(SystemPlaceholderPage)],
-  ['system/menus/index', markRaw(SystemPlaceholderPage)],
-  ['system/orgs/index', markRaw(SystemPlaceholderPage)],
+  ['system/users/index', markRaw(UserManagementPage)],
+  ['system/roles/index', markRaw(RoleManagementPage)],
+  ['system/menus/index', markRaw(MenuManagementPage)],
+  ['system/orgs/index', markRaw(OrganizationManagementPage)],
 ]);
 
 export function resolveAuthorizationComponent(componentKey: string | null): Component {

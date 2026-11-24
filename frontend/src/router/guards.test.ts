@@ -12,7 +12,10 @@ import AppShell from '@/layouts/AppShell.vue';
 import AppMenu from '@/components/business/AppMenu.vue';
 import WorkbenchPage from '@/modules/dashboard/WorkbenchPage.vue';
 import ProfilePage from '@/modules/profile/ProfilePage.vue';
-import SystemPlaceholderPage from '@/modules/system/SystemPlaceholderPage.vue';
+import UserManagementPage from '@/modules/system/UserManagementPage.vue';
+import RoleManagementPage from '@/modules/system/RoleManagementPage.vue';
+import MenuManagementPage from '@/modules/system/MenuManagementPage.vue';
+import OrganizationManagementPage from '@/modules/system/OrganizationManagementPage.vue';
 import ForbiddenPage from '@/pages/ForbiddenPage.vue';
 import NotFoundPage from '@/pages/NotFoundPage.vue';
 import {
@@ -272,10 +275,10 @@ describe('router auth guard', () => {
   it('maps local component keys and falls unknown keys back to Workbench', () => {
     expect(authorizationComponentMap.get('dashboard/workbench')).toBe(WorkbenchPage);
     expect(authorizationComponentMap.get('profile/index')).toBe(ProfilePage);
-    expect(authorizationComponentMap.get('system/users/index')).toBe(SystemPlaceholderPage);
-    expect(authorizationComponentMap.get('system/roles/index')).toBe(SystemPlaceholderPage);
-    expect(authorizationComponentMap.get('system/menus/index')).toBe(SystemPlaceholderPage);
-    expect(authorizationComponentMap.get('system/orgs/index')).toBe(SystemPlaceholderPage);
+    expect(authorizationComponentMap.get('system/users/index')).toBe(UserManagementPage);
+    expect(authorizationComponentMap.get('system/roles/index')).toBe(RoleManagementPage);
+    expect(authorizationComponentMap.get('system/menus/index')).toBe(MenuManagementPage);
+    expect(authorizationComponentMap.get('system/orgs/index')).toBe(OrganizationManagementPage);
     expect(resolveAuthorizationComponent('profile/index')).toBe(ProfilePage);
     expect(resolveAuthorizationComponent('UnknownPage')).toBe(WorkbenchPage);
     expect(resolveAuthorizationComponent(null)).toBe(WorkbenchPage);
@@ -552,15 +555,6 @@ describe('router auth guard', () => {
     expect(wrapper.find('[data-testid="profile-username"]').text()).toBe('admin');
     expect(wrapper.find('[data-testid="profile-id"]').text()).toBe('1');
     expect(wrapper.find('[data-testid="profile-roles"]').text()).toBe('ADMIN');
-  });
-
-  it('shows the system placeholder with the current route title', async () => {
-    const router = createDisplayRouter();
-    await router.push('/system/users');
-    const wrapper = mount(SystemPlaceholderPage, { global: { plugins: [router] } });
-
-    expect(wrapper.find('[data-testid="system-title"]').text()).toBe('Users');
-    expect(wrapper.text()).toContain('里程碑 4');
   });
 
   it('shows forbidden and not-found pages with workbench recovery actions', async () => {
