@@ -13,7 +13,7 @@ Milestone 4A provides the first complete management UI for:
 /system/orgs
 ```
 
-Milestone 4B will add:
+Milestone 4B adds:
 
 ```text
 /system/configs
@@ -23,6 +23,8 @@ Milestone 4B will add:
 password change
 durable browser regression tests
 ```
+
+See [profile-and-logs.md](profile-and-logs.md) for the 4B APIs, permissions, sanitized operation logs, password-change behavior, and Playwright suite.
 
 ## Permission model
 
@@ -178,3 +180,16 @@ Common behavior:
 - API errors are rendered inline and never use browser alerts.
 - Create and edit forms use a drawer.
 - The backend remains authoritative even when an action is hidden in the UI.
+
+
+## Milestone 4B management surfaces
+
+The system module now also exposes:
+
+```text
+/system/configs
+/system/login-logs
+/system/operation-logs
+```
+
+These pages are read-oriented except for the narrowly scoped configuration update. Their API contracts, permission codes, validation, and browser regression coverage are documented in [profile-and-logs.md](profile-and-logs.md).

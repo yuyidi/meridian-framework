@@ -4,7 +4,7 @@ Meridian Framework 是一套企业级全栈开发模板。一期目标是提供�
 
 ## 当前里程碑
 
-里程碑 1 提供工程骨架：Maven 多模块后端、MySQL 与 Flyway、Vue 3 前端、Tailwind 专业工作台基础、shadcn-vue 兼容组件目录、本地 Docker 环境和基础 CI。里程碑 3 在认证之上加入角色、菜单、动态路由、按钮权限和后端接口授权。
+里程碑 1 提供工程骨架：Maven 多模块后端、MySQL 与 Flyway、Vue 3 前端、Tailwind 专业工作台基础、shadcn-vue 兼容组件目录、本地 Docker 环境和基础 CI。里程碑 3 在认证之上加入角色、菜单、动态路由、按钮权限和后端接口授权。里程碑 4B 补齐系统配置、登录/操作日志、个人资料编辑、密码修改和 Playwright 浏览器回归测试。
 
 ## 环境要求
 
@@ -77,7 +77,11 @@ See [docs/authorization.md](docs/authorization.md) for the role/menu/permission 
 
 ## System management
 
-See [docs/system-management.md](docs/system-management.md) for organization, role, menu, and user management rules, APIs, built-in protections, PII masking, and the Milestone 4B boundary.
+See [docs/system-management.md](docs/system-management.md) for organization, role, menu, user, configuration, login-log, and operation-log management.
+
+## Profile, configuration, and logs
+
+See [docs/profile-and-logs.md](docs/profile-and-logs.md) for system configuration, login/operation logs, profile editing, password change, and Playwright browser regression testing.
 
 ## 配置与迁移
 
@@ -93,6 +97,13 @@ docker compose config --quiet
 cd backend && ./mvnw verify
 cd ../frontend && pnpm install --frozen-lockfile && pnpm test && pnpm typecheck && pnpm build
 cd .. && git diff --check
+```
+
+Browser regression requires a healthy local MySQL/backend and installed Chrome:
+
+```bash
+cd frontend
+pnpm test:e2e
 ```
 
 ## CI
