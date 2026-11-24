@@ -22,6 +22,7 @@ import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -102,6 +103,7 @@ public class SystemUserAdminService {
         user.setOrgId(parseId(request.orgId(), "Organization ID"));
         user.setStatus(request.status());
         user.setRemark(request.remark());
+        user.setCreatedAt(LocalDateTime.now());
 
         transactionTemplate.executeWithoutResult(status -> {
             userMapper.insert(user);
@@ -121,7 +123,7 @@ public class SystemUserAdminService {
                 currentUserId,
                 userId,
                 requestIncludesSuperAdmin(availableRoles),
-                permissionService.isSuperAdmin(userId)
+                targetIsSuperAdminIgnoringStatus(userId)
         );
 
         user.setNickname(request.nickname());
@@ -153,7 +155,7 @@ public class SystemUserAdminService {
         if (isBuiltInAdmin(user)) {
             throw new BusinessException(StandardErrorCode.COMMON_VALIDATION_ERROR, "Built-in admin cannot be deleted");
         }
-        if (permissionService.isSuperAdmin(userId) && !permissionService.isSuperAdmin(currentUserId)) {
+        if (targetIsSuperAdminIgnoringStatus(userId) && !permissionService.isSuperAdmin(currentUserId)) {
             throw new BusinessException(
                     StandardErrorCode.COMMON_VALIDATION_ERROR,
                     "Only a current SUPER_ADMIN may delete a SUPER_ADMIN account"
@@ -170,13 +172,19 @@ public class SystemUserAdminService {
             if (Objects.equals(currentUserId, userId)) {
                 throw new BusinessException(StandardErrorCode.COMMON_VALIDATION_ERROR, "A user cannot disable their own account");
             }
-            boolean currentIsSuperAdmin = permissionService.isSuperAdmin(currentUserId);
-            if ((isBuiltInAdmin(user) || permissionService.isSuperAdmin(userId)) && !currentIsSuperAdmin) {
+            if (isBuiltInAdmin(user)) {
                 throw new BusinessException(
                         StandardErrorCode.COMMON_VALIDATION_ERROR,
-                        "Only a current SUPER_ADMIN may disable a built-in admin or SUPER_ADMIN account"
+                        "Built-in admin cannot be disabled"
                 );
             }
+        }
+        boolean targetIsSuperAdmin = targetIsSuperAdminIgnoringStatus(userId);
+        if (targetIsSuperAdmin && !permissionService.isSuperAdmin(currentUserId)) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    "Only a current SUPER_ADMIN may change the status of a SUPER_ADMIN account"
+            );
         }
         UpdateWrapper<SysUserEntity> update = new UpdateWrapper<>();
         update.eq("id", userId).set("status", request.status());
@@ -193,7 +201,7 @@ public class SystemUserAdminService {
                     "Only a current SUPER_ADMIN may reset the built-in admin password"
             );
         }
-        if (permissionService.isSuperAdmin(userId) && !permissionService.isSuperAdmin(currentUserId)) {
+        if (targetIsSuperAdminIgnoringStatus(userId) && !permissionService.isSuperAdmin(currentUserId)) {
             throw new BusinessException(
                     StandardErrorCode.COMMON_VALIDATION_ERROR,
                     "Only a current SUPER_ADMIN may reset a SUPER_ADMIN password"
@@ -256,6 +264,11 @@ public class SystemUserAdminService {
         }
 
         transactionTemplate.executeWithoutResult(status -> replaceUserRoles(userId, requestedRoleIds));
+    }
+
+    private boolean targetIsSuperAdminIgnoringStatus(Long userId) {
+        return roleMapper.selectRoleCodesIgnoringUserStatus(userId).stream()
+                .anyMatch(SUPER_ADMIN_ROLE_CODE::equals);
     }
 
     private void enforceRoleTransition(

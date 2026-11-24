@@ -28,7 +28,7 @@ public interface SysUserMapper extends BaseMapper<SysUserEntity> {
     @Select("""
             <script>
             SELECT COUNT(*) FROM sys_user
-            WHERE username = #{username} AND deleted = 0
+            WHERE username = #{username}
             <if test="excludingId != null">AND id &lt;&gt; #{excludingId}</if>
             </script>
             """)

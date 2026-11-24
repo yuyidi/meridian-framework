@@ -23,6 +23,17 @@ public interface SysRoleMapper extends BaseMapper<SysRoleEntity> {
     List<String> selectRoleCodes(Long userId);
 
     @Select("""
+            SELECT DISTINCT r.code FROM sys_role r
+            JOIN sys_user_role ur ON ur.role_id = r.id
+            JOIN sys_user u ON u.id = ur.user_id
+            WHERE ur.user_id = #{userId}
+              AND r.deleted = 0 AND r.status = 1
+              AND u.deleted = 0
+            ORDER BY r.code
+            """)
+    List<String> selectRoleCodesIgnoringUserStatus(Long userId);
+
+    @Select("""
             SELECT * FROM sys_role
             WHERE deleted = 0 AND status = 1
             ORDER BY id

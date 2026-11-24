@@ -556,14 +556,18 @@ class SystemUserAdminServiceTest {
 
         SysUserEntity superAdmin = user(61L, "super", "Super Admin", 1);
         when(userMapper.selectAnyStatusById(61L)).thenReturn(superAdmin);
-        when(permissionService.isSuperAdmin(61L)).thenReturn(true);
+        when(roleMapper.selectRoleCodesIgnoringUserStatus(61L)).thenReturn(List.of("SUPER_ADMIN"));
         assertThatThrownBy(() -> service.changeStatus(61L, new UserStatusRequest(0)))
                 .isInstanceOf(BusinessException.class);
         verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
 
+        SysUserEntity ordinaryDisabledUser = user(62L, "ordinary", "Ordinary", 0);
+        when(userMapper.selectAnyStatusById(62L)).thenReturn(ordinaryDisabledUser);
+        when(roleMapper.selectRoleCodesIgnoringUserStatus(62L)).thenReturn(List.of());
+
         currentUser(61L);
         when(permissionService.isSuperAdmin(61L)).thenReturn(true);
-        service.changeStatus(TARGET_USER_ID, new UserStatusRequest(0));
+        service.changeStatus(62L, new UserStatusRequest(1));
         verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
     }
 
@@ -608,7 +612,7 @@ class SystemUserAdminServiceTest {
         currentUser(CURRENT_USER_ID);
         when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "super", "Super", 1));
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
-        when(permissionService.isSuperAdmin(TARGET_USER_ID)).thenReturn(true);
+        when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of("SUPER_ADMIN"));
 
         assertThatThrownBy(() -> service.delete(TARGET_USER_ID))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
@@ -645,6 +649,139 @@ class SystemUserAdminServiceTest {
                 .isInstanceOf(BusinessException.class);
 
         verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
+    void disabledSuperAdminCannotBeUpdatedByOrdinaryActorButCurrentSuperAdminMayRecover() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID))
+                .thenReturn(user(TARGET_USER_ID, "super", "Super Admin", 0));
+        when(orgMapper.selectById(7L)).thenReturn(activeOrg());
+        when(roleMapper.selectActiveRolesByIds(Set.of(2L))).thenReturn(List.of(role(2L, "USER")));
+        when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of("SUPER_ADMIN"));
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.update(TARGET_USER_ID, updateRequest(Set.of("2"))))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getMessage()).contains("SUPER_ADMIN"));
+        verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        verify(userRoleMapper, never()).deleteByUserId(anyLong());
+
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+        when(userMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
+
+        UserDetailResponse response = service.update(TARGET_USER_ID, updateRequest(Set.of("2")));
+
+        assertThat(response.id()).isEqualTo("60");
+        verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        verify(userRoleMapper).insertAssignedRole(anyLong(), eq(TARGET_USER_ID), eq(2L));
+        verify(transactionManager).commit(transaction);
+    }
+
+    @Test
+    void disabledSuperAdminCannotBeDeletedByOrdinaryActorButCurrentSuperAdminMayRecover() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID))
+                .thenReturn(user(TARGET_USER_ID, "super", "Super Admin", 0));
+        when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of("SUPER_ADMIN"));
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.delete(TARGET_USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getMessage()).contains("SUPER_ADMIN"));
+        verify(userMapper, never()).deleteById(anyLong());
+
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
+        service.delete(TARGET_USER_ID);
+        verify(userMapper).deleteById(TARGET_USER_ID);
+    }
+
+    @Test
+    void disabledSuperAdminCannotBeResetByOrdinaryActorButCurrentSuperAdminMayRecover() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID))
+                .thenReturn(user(TARGET_USER_ID, "super", "Super Admin", 0));
+        when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of("SUPER_ADMIN"));
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.resetPassword(
+                TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password")))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getMessage()).contains("SUPER_ADMIN"));
+        verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
+        service.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password"));
+        verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
+    void disabledSuperAdminCannotBeEnabledByOrdinaryActorButCurrentSuperAdminMayEnable() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID))
+                .thenReturn(user(TARGET_USER_ID, "super", "Super Admin", 0));
+        when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of("SUPER_ADMIN"));
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.changeStatus(TARGET_USER_ID, new UserStatusRequest(1)))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getMessage()).contains("SUPER_ADMIN"));
+        verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
+        service.changeStatus(TARGET_USER_ID, new UserStatusRequest(1));
+        verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
+    void builtInAdminCannotBeDisabledByAnyActor() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID))
+                .thenReturn(user(TARGET_USER_ID, BUILT_IN_ADMIN_USERNAME, "Built-in Admin", 1));
+        when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of());
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.changeStatus(TARGET_USER_ID, new UserStatusRequest(0)))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getMessage()).contains("Built-in admin"));
+        verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
+    void createRejectsHistoricalSoftDeletedUsername() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.countDuplicateUsername("archived", null)).thenReturn(1L);
+
+        assertThatThrownBy(() -> service.create(createRequest("archived", Set.of("2"))))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getMessage()).contains("archived"));
+
+        verify(userMapper, never()).insert(any(SysUserEntity.class));
+    }
+
+    @Test
+    void createSetsCreatedAtBeforePersistence() {
+        currentUser(CURRENT_USER_ID);
+        java.util.concurrent.atomic.AtomicReference<java.time.LocalDateTime> persistedCreatedAt =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        when(userMapper.countDuplicateUsername("alice", null)).thenReturn(0L);
+        when(orgMapper.selectById(7L)).thenReturn(activeOrg());
+        when(roleMapper.selectActiveRolesByIds(Set.of(2L))).thenReturn(List.of(role(2L, "USER")));
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+        doAnswer(invocation -> {
+            SysUserEntity saved = invocation.getArgument(0);
+            saved.setId(99L);
+            persistedCreatedAt.set(saved.getCreatedAt());
+            return 1;
+        }).when(userMapper).insert(any(SysUserEntity.class));
+
+        UserDetailResponse response = service.create(createRequest("alice", Set.of("2")));
+
+        assertThat(persistedCreatedAt.get()).isNotNull();
+        assertThat(response.createdAt()).isEqualTo(persistedCreatedAt.get());
     }
 
     @Test
