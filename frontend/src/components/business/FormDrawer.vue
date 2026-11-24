@@ -6,12 +6,15 @@ const props = withDefaults(defineProps<{
   open: boolean;
   title: string;
   saving?: boolean;
+  formTestId?: string;
 }>(), {
   saving: false,
+  formTestId: undefined,
 });
 
 const emit = defineEmits<{
   close: [];
+  submit: [];
 }>();
 
 const titleId = useId();
@@ -86,9 +89,10 @@ function close() {
           </button>
         </header>
         <form
+          :data-testid="formTestId"
           class="flex min-h-0 flex-1 flex-col"
           :aria-busy="saving ? 'true' : undefined"
-          @submit.prevent
+          @submit.prevent="emit('submit')"
         >
           <div class="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <slot />

@@ -72,6 +72,23 @@ describe('FormDrawer', () => {
     wrapper.unmount();
   });
 
+
+  it('emits submit when the managed form is submitted', async () => {
+    const wrapper = mount(FormDrawer, {
+      props: { open: true, title: 'Edit user', saving: false, formTestId: 'user-form' },
+      attachTo: document.body,
+    });
+    await nextTick();
+
+    const form = document.body.querySelector<HTMLFormElement>('[data-testid="user-form"]');
+    expect(form).not.toBeNull();
+    form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await nextTick();
+
+    expect(wrapper.emitted('submit')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
   it('restores focus to the opener after close', async () => {
     const trigger = document.createElement('button');
     trigger.dataset.testid = 'focus-trigger';
