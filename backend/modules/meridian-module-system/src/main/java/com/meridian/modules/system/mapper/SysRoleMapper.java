@@ -2,8 +2,10 @@ package com.meridian.modules.system.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.meridian.modules.system.entity.SysRoleEntity;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.Collection;
 import java.util.List;
@@ -39,4 +41,36 @@ public interface SysRoleMapper extends BaseMapper<SysRoleEntity> {
             </script>
             """)
     List<SysRoleEntity> selectActiveRolesByIds(@Param("roleIds") Collection<Long> roleIds);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*) FROM sys_role
+            WHERE code = #{code} AND deleted = 0
+            <if test="excludingId != null">AND id &lt;&gt; #{excludingId}</if>
+            </script>
+            """)
+    long countDuplicateCode(@Param("code") String code, @Param("excludingId") Long excludingId);
+
+    @Select("""
+            SELECT COUNT(*) FROM sys_user_role ur
+            JOIN sys_user u ON u.id = ur.user_id
+            WHERE ur.role_id = #{roleId}
+              AND u.deleted = 0 AND u.status = 1
+            """)
+    long countActiveAssignedUsers(Long roleId);
+
+    @Delete("DELETE FROM sys_role_menu WHERE role_id = #{roleId}")
+    int deleteMenuLinks(Long roleId);
+
+    @Update("""
+            UPDATE sys_role
+            SET deleted = 1,
+                code = #{tombstoneCode},
+                remark = #{originalCode}
+            WHERE id = #{roleId} AND deleted = 0
+            """)
+    int deleteRoleWithTombstonedCode(
+            @Param("roleId") Long roleId,
+            @Param("tombstoneCode") String tombstoneCode,
+            @Param("originalCode") String originalCode);
 }

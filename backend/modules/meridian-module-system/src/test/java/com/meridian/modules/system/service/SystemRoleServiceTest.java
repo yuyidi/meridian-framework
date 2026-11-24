@@ -263,7 +263,8 @@ class SystemRoleServiceTest {
 
     @Test
     void controllerContractsUseStringApiIdsAndSeededThreeSegmentPermissions() throws Exception {
-        RoleController roleController = new RoleController(service);
+        RoleController roleController = new RoleController(
+                service, Mockito.mock(SystemRoleAdminService.class));
         MenuAdminController menuAdminController = new MenuAdminController(Mockito.mock(SystemMenuAdminService.class));
 
         assertThat(roleController.getClass().getAnnotation(RestController.class)).isNotNull();

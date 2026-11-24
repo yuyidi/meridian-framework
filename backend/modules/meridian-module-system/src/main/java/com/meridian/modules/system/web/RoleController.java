@@ -1,8 +1,12 @@
 package com.meridian.modules.system.web;
 
+import com.meridian.modules.system.dto.RoleCreateRequest;
+import com.meridian.modules.system.dto.RoleDetailResponse;
 import com.meridian.modules.system.dto.RoleMenuAssignRequest;
 import com.meridian.modules.system.dto.RoleMenuResponse;
 import com.meridian.modules.system.dto.RoleSummaryResponse;
+import com.meridian.modules.system.dto.RoleUpdateRequest;
+import com.meridian.modules.system.service.SystemRoleAdminService;
 import com.meridian.modules.system.service.SystemRoleService;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
@@ -12,8 +16,10 @@ import jakarta.validation.Valid;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,15 +29,42 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/system")
 public class RoleController {
     private final SystemRoleService roleService;
+    private final SystemRoleAdminService roleAdminService;
 
-    public RoleController(SystemRoleService roleService) {
+    public RoleController(
+            SystemRoleService roleService,
+            SystemRoleAdminService roleAdminService
+    ) {
         this.roleService = roleService;
+        this.roleAdminService = roleAdminService;
     }
 
     @GetMapping("/roles")
     @RequirePermission("system:role:list")
     public Result<List<RoleSummaryResponse>> listRoles() {
         return Result.success(roleService.listRoles());
+    }
+
+    @PostMapping("/roles")
+    @RequirePermission("system:role:create")
+    public Result<RoleDetailResponse> create(@Valid @RequestBody RoleCreateRequest request) {
+        return Result.success(roleAdminService.create(request));
+    }
+
+    @PutMapping("/roles/{id}")
+    @RequirePermission("system:role:update")
+    public Result<RoleDetailResponse> update(
+            @PathVariable Long id,
+            @Valid @RequestBody RoleUpdateRequest request
+    ) {
+        return Result.success(roleAdminService.update(id, request));
+    }
+
+    @DeleteMapping("/roles/{id}")
+    @RequirePermission("system:role:delete")
+    public Result<Void> delete(@PathVariable Long id) {
+        roleAdminService.delete(id);
+        return Result.success();
     }
 
     @GetMapping("/roles/{roleId}/menus")
