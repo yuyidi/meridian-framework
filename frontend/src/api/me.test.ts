@@ -1,14 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadMenus, loadPermissions, loadProfile } from './me';
+import { changePassword, loadMenus, loadPermissions, loadProfile, updateProfile } from './me';
 import { http } from './http';
-import type { MenuNode, ProfileResponse } from './types';
+import type { MenuNode, PasswordChangeRequest, ProfileResponse, ProfileUpdateRequest } from './types';
 
-vi.mock('./http', () => ({ http: { get: vi.fn() } }));
+vi.mock('./http', () => ({
+  http: {
+    get: vi.fn(),
+    put: vi.fn(),
+    patch: vi.fn(),
+  },
+}));
 
 const profile: ProfileResponse = {
   id: '1',
   username: 'admin',
   nickname: 'Administrator',
+  email: 'admin@example.com',
+  phone: '13800000000',
   roles: ['ADMIN'],
 };
 
@@ -29,6 +37,8 @@ const menus: MenuNode[] = [{
 describe('current user api', () => {
   beforeEach(() => {
     vi.mocked(http.get).mockReset();
+    vi.mocked(http.put).mockReset();
+    vi.mocked(http.patch).mockReset();
   });
 
   it('loads and unwraps the required profile', async () => {
@@ -38,6 +48,33 @@ describe('current user api', () => {
 
     await expect(loadProfile()).resolves.toEqual(profile);
     expect(http.get).toHaveBeenCalledWith('/me/profile');
+  });
+
+  it('updates the current profile and unwraps the response', async () => {
+    const request: ProfileUpdateRequest = {
+      nickname: 'Integration Administrator',
+      email: 'integration-admin@example.com',
+      phone: '13900000000',
+    };
+    vi.mocked(http.put).mockResolvedValue({
+      data: { code: 0, message: 'success', data: { ...profile, ...request } },
+    });
+
+    await expect(updateProfile(request)).resolves.toEqual({ ...profile, ...request });
+    expect(http.put).toHaveBeenCalledWith('/me/profile', request);
+  });
+
+  it('changes the current password', async () => {
+    const request: PasswordChangeRequest = {
+      currentPassword: 'current-password',
+      newPassword: 'new-strong-password',
+    };
+    vi.mocked(http.patch).mockResolvedValue({
+      data: { code: 0, message: 'success', data: null },
+    });
+
+    await expect(changePassword(request)).resolves.toBeUndefined();
+    expect(http.patch).toHaveBeenCalledWith('/me/password', request);
   });
 
   it('loads and unwraps required menus', async () => {

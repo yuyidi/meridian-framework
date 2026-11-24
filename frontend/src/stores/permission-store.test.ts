@@ -14,6 +14,8 @@ const profile: ProfileResponse = {
   id: '1',
   username: 'admin',
   nickname: 'Administrator',
+  email: 'admin@example.com',
+  phone: '13800000000',
   roles: ['ADMIN'],
 };
 

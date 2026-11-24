@@ -169,3 +169,66 @@ export interface UserRolesResponse {
 export interface UserRoleAssignRequest {
   roleIds: string[];
 }
+
+export interface ConfigResponse {
+  id: string;
+  configKey: string;
+  configName: string;
+  configValue: string;
+  valueType: string;
+  description: string | null;
+}
+
+export interface ConfigUpdateItem {
+  configKey: string;
+  configValue: string;
+}
+
+export interface LoginLogPageRequest {
+  page: number;
+  size: number;
+  keyword?: string;
+  result?: 'SUCCESS' | 'FAILED';
+  startTime?: string;
+  endTime?: string;
+}
+
+export interface LoginLogResponse {
+  id: string;
+  username: string;
+  userId: string | null;
+  loginResult: 'SUCCESS' | 'FAILED';
+  failureReason: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  loginAt: string;
+}
+
+export interface OperationLogPageRequest {
+  page: number;
+  size: number;
+  keyword?: string;
+  module?: string;
+  action?: string;
+  traceId?: string;
+  startTime?: string;
+  endTime?: string;
+}
+
+export interface OperationLogResponse {
+  id: string;
+  traceId: string | null;
+  userId: string | null;
+  username: string | null;
+  module: string;
+  action: string;
+  method: string;
+  path: string;
+  requestParams: string | null;
+  responseCode: string | null;
+  errorMessage: string | null;
+  costMs: number;
+  ip: string | null;
+  userAgent: string | null;
+  operationAt: string;
+}

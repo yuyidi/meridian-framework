@@ -7,7 +7,7 @@ import { login } from '@/api/auth';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePermissionStore } from '@/stores/permission-store';
 import { useUserStore } from '@/stores/user-store';
-import type { LoginResponse } from '@/api/types';
+import type { LoginResponse, ProfileResponse } from '@/api/types';
 
 vi.mock('@/api/auth', () => ({ login: vi.fn() }));
 
@@ -16,6 +16,8 @@ const session: LoginResponse = {
   expiresIn: 900,
   user: { id: '1', username: 'admin', nickname: 'Administrator', roles: ['ADMIN'] },
 };
+
+const profile: ProfileResponse = { ...session.user, email: 'admin@example.com', phone: '13800000000' };
 
 function createLoginRouter(): Router {
   return createRouter({
@@ -50,9 +52,7 @@ describe('login page', () => {
     const auth = useAuthStore();
     const user = useUserStore();
     const permissions = usePermissionStore();
-    const loadSpy = vi.spyOn(permissions, 'loadCurrentUser').mockResolvedValue({
-      ...session.user,
-    });
+    const loadSpy = vi.spyOn(permissions, 'loadCurrentUser').mockResolvedValue(profile);
     const replaceSpy = vi.spyOn(router, 'replace').mockResolvedValue(undefined);
 
     await wrapper.find('input[type="text"]').setValue('admin');
@@ -75,7 +75,7 @@ describe('login page', () => {
     const wrapper = mount(LoginPage, { global: { plugins: [router] } });
     await flushPromises();
     const permissions = usePermissionStore();
-    vi.spyOn(permissions, 'loadCurrentUser').mockResolvedValue({ ...session.user });
+    vi.spyOn(permissions, 'loadCurrentUser').mockResolvedValue(profile);
     const replaceSpy = vi.spyOn(router, 'replace').mockResolvedValue(undefined);
 
     await wrapper.find('form').trigger('submit');
@@ -92,7 +92,7 @@ describe('login page', () => {
     vi.mocked(login).mockReset().mockImplementation(() => new Promise<LoginResponse>((resolve) => {
       resolveLogin = resolve;
     }));
-    vi.spyOn(permissions, 'loadCurrentUser').mockResolvedValue({ ...session.user });
+    vi.spyOn(permissions, 'loadCurrentUser').mockResolvedValue(profile);
 
     await wrapper.find('form').trigger('submit');
     expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined();

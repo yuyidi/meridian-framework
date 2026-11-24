@@ -29,7 +29,20 @@ export interface ProfileResponse {
   id: string;
   username: string;
   nickname: string;
+  email: string | null;
+  phone: string | null;
   roles: string[];
+}
+
+export interface ProfileUpdateRequest {
+  nickname: string;
+  email: string | null;
+  phone: string | null;
+}
+
+export interface PasswordChangeRequest {
+  currentPassword: string;
+  newPassword: string;
 }
 
 export interface MenuNode {
