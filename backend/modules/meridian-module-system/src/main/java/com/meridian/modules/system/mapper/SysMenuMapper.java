@@ -2,6 +2,7 @@ package com.meridian.modules.system.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.meridian.modules.system.entity.SysMenuEntity;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
@@ -61,4 +62,42 @@ public interface SysMenuMapper extends BaseMapper<SysMenuEntity> {
             ORDER BY permission
             """)
     List<String> selectAllPermissions();
+
+    @Select("""
+            SELECT * FROM sys_menu
+            WHERE deleted = 0
+            ORDER BY sort, id
+            """)
+    List<SysMenuEntity> selectExistingMenus();
+
+    @Select("""
+            <script>
+            SELECT COUNT(*) FROM sys_menu
+            WHERE route_path = #{routePath} AND deleted = 0
+            <if test="excludingId != null">AND id &lt;&gt; #{excludingId}</if>
+            </script>
+            """)
+    long countDuplicateRoutePath(@Param("routePath") String routePath,
+            @Param("excludingId") Long excludingId);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*) FROM sys_menu
+            WHERE permission = #{permission} AND deleted = 0
+            <if test="excludingId != null">AND id &lt;&gt; #{excludingId}</if>
+            </script>
+            """)
+    long countDuplicatePermission(@Param("permission") String permission,
+            @Param("excludingId") Long excludingId);
+
+    @Select("""
+            SELECT COUNT(*) FROM sys_menu
+            WHERE parent_id = #{menuId} AND deleted = 0
+            """)
+    long countChildren(@Param("menuId") Long menuId);
+
+    @Select("""
+            SELECT COUNT(*) FROM sys_role_menu WHERE menu_id = #{menuId}
+            """)
+    long countRoleAssignments(@Param("menuId") Long menuId);
 }

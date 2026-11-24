@@ -1,26 +1,53 @@
 package com.meridian.modules.system.web;
 
-import com.meridian.modules.system.model.MenuNode;
-import com.meridian.modules.system.service.SystemRoleService;
+import com.meridian.modules.system.dto.MenuCreateRequest;
+import com.meridian.modules.system.dto.MenuDetailResponse;
+import com.meridian.modules.system.dto.MenuUpdateRequest;
+import com.meridian.modules.system.service.SystemMenuAdminService;
 import com.meridian.platform.core.result.Result;
 import com.meridian.platform.security.permission.RequirePermission;
+import jakarta.validation.Valid;
 import java.util.List;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/system")
 public class MenuAdminController {
-    private final SystemRoleService roleService;
+    private final SystemMenuAdminService menuService;
 
-    public MenuAdminController(SystemRoleService roleService) {
-        this.roleService = roleService;
+    public MenuAdminController(SystemMenuAdminService menuService) {
+        this.menuService = menuService;
     }
 
     @GetMapping("/menus")
     @RequirePermission("system:menu:list")
-    public Result<List<MenuNode>> listAdministrationMenus() {
-        return Result.success(roleService.listAdministrationMenus());
+    public Result<List<MenuDetailResponse>> listAdministrationMenus() {
+        return Result.success(menuService.listManagementTree());
+    }
+
+    @PostMapping("/menus")
+    @RequirePermission("system:menu:create")
+    public Result<MenuDetailResponse> create(@Valid @RequestBody MenuCreateRequest request) {
+        return Result.success(menuService.create(request));
+    }
+
+    @PutMapping("/menus/{id}")
+    @RequirePermission("system:menu:update")
+    public Result<MenuDetailResponse> update(@PathVariable Long id, @Valid @RequestBody MenuUpdateRequest request) {
+        return Result.success(menuService.update(id, request));
+    }
+
+    @DeleteMapping("/menus/{id}")
+    @RequirePermission("system:menu:delete")
+    public Result<Void> delete(@PathVariable Long id) {
+        menuService.delete(id);
+        return Result.success();
     }
 }
