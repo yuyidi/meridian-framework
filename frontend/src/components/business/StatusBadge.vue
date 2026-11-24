@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   status: number;
-}>();
+  label?: string;
+}>(), {
+  label: undefined,
+});
 
 const isEnabled = computed(() => props.status === 1);
+const displayLabel = computed(() => props.label ?? (isEnabled.value ? 'Enabled' : 'Disabled'));
 </script>
 
 <template>
@@ -17,5 +21,5 @@ const isEnabled = computed(() => props.status === 1);
         ? 'bg-[var(--color-success-subtle)] text-[var(--color-success)]'
         : 'bg-surface-subtle text-text-secondary',
     ]"
-  >{{ isEnabled ? 'Enabled' : 'Disabled' }}</span>
+  >{{ displayLabel }}</span>
 </template>

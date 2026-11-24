@@ -17,3 +17,17 @@ describe('StatusBadge', () => {
     expect(disabled.attributes('class')).toContain('text-text-secondary');
   });
 });
+
+describe('StatusBadge custom labels', () => {
+  it('renders a custom success label while preserving the enabled state', () => {
+    const badge = mount(StatusBadge, { props: { status: 1, label: '成功' } });
+    expect(badge.text()).toBe('成功');
+    expect(badge.attributes('data-state')).toBe('enabled');
+  });
+
+  it('renders a custom neutral label while preserving the disabled state', () => {
+    const badge = mount(StatusBadge, { props: { status: 0, label: '失败' } });
+    expect(badge.text()).toBe('失败');
+    expect(badge.attributes('data-state')).toBe('disabled');
+  });
+});
