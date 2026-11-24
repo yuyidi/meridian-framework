@@ -9,9 +9,13 @@ export const useUserStore = defineStore('user', () => {
     user.value = value;
   }
 
+  function setProfile(value: ProfileResponse) {
+    user.value = value;
+  }
+
   function clearUser() {
     user.value = null;
   }
 
-  return { user, setUser, clearUser };
+  return { user, setUser, setProfile, clearUser };
 });

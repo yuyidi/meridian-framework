@@ -29,3 +29,22 @@ describe('user store', () => {
     expect(store.user).toBeNull();
   });
 });
+
+describe('user store profile updates', () => {
+  it('stores a complete profile response', () => {
+    setActivePinia(createPinia());
+    const store = useUserStore();
+    const profile = {
+      id: '1',
+      username: 'member',
+      nickname: 'Member',
+      email: 'member@example.com',
+      phone: '13800000000',
+      roles: ['USER'],
+    };
+
+    store.setProfile(profile);
+
+    expect(store.user).toEqual(profile);
+  });
+});

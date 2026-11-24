@@ -549,9 +549,11 @@ describe('router auth guard', () => {
     expect(wrapper.find('a[href="/profile"]').text()).toBe('Profile');
   });
 
-  it('shows current profile information', () => {
+  it('shows current profile information', async () => {
+    const router = createDisplayRouter();
+    await router.push('/profile');
     useUserStore().setUser(profile);
-    const wrapper = mount(ProfilePage);
+    const wrapper = mount(ProfilePage, { global: { plugins: [router] } });
 
     expect(wrapper.find('[data-testid="profile-nickname"]').text()).toBe('Administrator');
     expect(wrapper.find('[data-testid="profile-username"]').text()).toBe('admin');
