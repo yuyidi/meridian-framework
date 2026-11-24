@@ -27,6 +27,15 @@ public interface SysUserMapper extends BaseMapper<SysUserEntity> {
 
     @Select("""
             <script>
+            SELECT COUNT(*) FROM sys_user
+            WHERE username = #{username} AND deleted = 0
+            <if test="excludingId != null">AND id &lt;&gt; #{excludingId}</if>
+            </script>
+            """)
+    long countDuplicateUsername(@Param("username") String username, @Param("excludingId") Long excludingId);
+
+    @Select("""
+            <script>
             SELECT * FROM sys_user
             WHERE deleted = 0
             <if test="status != null">

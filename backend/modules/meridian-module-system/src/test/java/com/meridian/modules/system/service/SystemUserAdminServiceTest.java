@@ -1,12 +1,19 @@
 package com.meridian.modules.system.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.meridian.modules.system.dto.UserCreateRequest;
+import com.meridian.modules.system.dto.UserDetailResponse;
 import com.meridian.modules.system.dto.UserPageRequest;
 import com.meridian.modules.system.dto.UserPageResponse;
+import com.meridian.modules.system.dto.UserResetPasswordRequest;
 import com.meridian.modules.system.dto.UserRoleAssignRequest;
 import com.meridian.modules.system.dto.UserRolesResponse;
+import com.meridian.modules.system.dto.UserStatusRequest;
+import com.meridian.modules.system.dto.UserUpdateRequest;
+import com.meridian.modules.system.entity.SysOrgEntity;
 import com.meridian.modules.system.entity.SysRoleEntity;
 import com.meridian.modules.system.entity.SysUserEntity;
+import com.meridian.modules.system.mapper.SysOrgMapper;
 import com.meridian.modules.system.mapper.SysRoleMapper;
 import com.meridian.modules.system.mapper.SysUserMapper;
 import com.meridian.modules.system.mapper.SysUserRoleMapper;
@@ -27,15 +34,22 @@ import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -46,21 +60,26 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.when;
 
 class SystemUserAdminServiceTest {
     private static final Long CURRENT_USER_ID = 50L;
     private static final Long TARGET_USER_ID = 60L;
+    private static final String BUILT_IN_ADMIN_USERNAME = "admin";
     private static final LocalDateTime CREATED_AT = LocalDateTime.of(2026, 11, 23, 9, 30);
 
     private SysUserMapper userMapper;
     private SysRoleMapper roleMapper;
     private SysUserRoleMapper userRoleMapper;
+    private SysOrgMapper orgMapper;
     private SystemPermissionService permissionService;
+    private PasswordEncoder passwordEncoder;
     private PlatformTransactionManager transactionManager;
     private TransactionTemplate transactionTemplate;
     private SystemUserAdminService service;
@@ -70,7 +89,9 @@ class SystemUserAdminServiceTest {
         userMapper = Mockito.mock(SysUserMapper.class);
         roleMapper = Mockito.mock(SysRoleMapper.class);
         userRoleMapper = Mockito.mock(SysUserRoleMapper.class);
+        orgMapper = Mockito.mock(SysOrgMapper.class);
         permissionService = Mockito.mock(SystemPermissionService.class);
+        passwordEncoder = new BCryptPasswordEncoder();
         transactionManager = Mockito.mock(PlatformTransactionManager.class);
         transactionTemplate = new TransactionTemplate(transactionManager);
         service = new SystemUserAdminService(
@@ -78,6 +99,9 @@ class SystemUserAdminServiceTest {
                 roleMapper,
                 userRoleMapper,
                 permissionService,
+                orgMapper,
+                passwordEncoder,
+                BUILT_IN_ADMIN_USERNAME,
                 transactionTemplate
         );
     }
@@ -353,6 +377,277 @@ class SystemUserAdminServiceTest {
     }
 
     @Test
+    void detailMapsMaskedContactsOrganizationRolesAndTimestamps() {
+        SysUserEntity target = user(TARGET_USER_ID, "alice", "Alice", 0);
+        target.setLastLoginAt(CREATED_AT.plusHours(2));
+        target.setRemark("Operations lead");
+        SysOrgEntity org = new SysOrgEntity();
+        org.setId(7L);
+        org.setName("Operations");
+        org.setStatus(1);
+        org.setDeleted(0);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(target);
+        when(orgMapper.selectById(7L)).thenReturn(org);
+        when(userRoleMapper.selectRoleIdsByUserId(TARGET_USER_ID)).thenReturn(List.of(2L, 3L));
+        when(roleMapper.selectActiveRolesByIds(Set.of(2L, 3L)))
+                .thenReturn(List.of(role(2L, "USER"), role(3L, "AUDITOR")));
+
+        UserDetailResponse response = service.detail(TARGET_USER_ID);
+
+        assertThat(response).isEqualTo(new UserDetailResponse(
+                "60",
+                "alice",
+                "Alice",
+                "a***@example.com",
+                "138****0000",
+                "7",
+                "Operations",
+                0,
+                List.of("2", "3"),
+                List.of("USER", "AUDITOR"),
+                CREATED_AT.plusHours(2),
+                CREATED_AT,
+                "Operations lead"
+        ));
+    }
+
+    @Test
+    void createRejectsDuplicateUsernameBeforeSavingAnything() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.countDuplicateUsername("alice", null)).thenReturn(1L);
+
+        assertThatThrownBy(() -> service.create(createRequest("alice", Set.of("2"))))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getMessage()).contains("Username").contains("alice");
+                });
+
+        verify(userMapper, never()).insert(any(SysUserEntity.class));
+        verify(userRoleMapper, never()).insertAssignedRole(anyLong(), anyLong(), anyLong());
+    }
+
+    @Test
+    void createValidatesActiveOrganizationAndRoles() {
+        currentUser(CURRENT_USER_ID);
+        SysOrgEntity disabledOrg = new SysOrgEntity();
+        disabledOrg.setId(7L);
+        disabledOrg.setStatus(0);
+        disabledOrg.setDeleted(0);
+        when(userMapper.countDuplicateUsername("alice", null)).thenReturn(0L);
+        when(orgMapper.selectById(7L)).thenReturn(disabledOrg);
+        when(roleMapper.selectActiveRolesByIds(Set.of(999L))).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.create(createRequest("alice", Set.of("999"))))
+                .isInstanceOf(BusinessException.class);
+
+        verify(userMapper, never()).insert(any(SysUserEntity.class));
+        verify(userRoleMapper, never()).deleteByUserId(anyLong());
+        verify(userRoleMapper, never()).insertAssignedRole(anyLong(), anyLong(), anyLong());
+    }
+
+    @Test
+    void createHashesPasswordWithBCryptAndSavesRolesTransactionally() {
+        currentUser(CURRENT_USER_ID);
+        SysOrgEntity org = activeOrg();
+        when(userMapper.countDuplicateUsername("alice", null)).thenReturn(0L);
+        when(orgMapper.selectById(7L)).thenReturn(org);
+        when(roleMapper.selectActiveRolesByIds(Set.of(2L))).thenReturn(List.of(role(2L, "User")));
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+        doAnswer(invocation -> {
+            SysUserEntity saved = invocation.getArgument(0);
+            saved.setId(99L);
+            return 1;
+        }).when(userMapper).insert(any(SysUserEntity.class));
+
+        UserDetailResponse response = service.create(createRequest("alice", Set.of("2")));
+
+        assertThat(response.id()).isEqualTo("99");
+        assertThat(response.username()).isEqualTo("alice");
+        assertThat(response.email()).isEqualTo("a***@example.com");
+        ArgumentCaptor<SysUserEntity> userCaptor = ArgumentCaptor.forClass(SysUserEntity.class);
+        verify(userMapper).insert(userCaptor.capture());
+        assertThat(passwordEncoder.matches("different-strong-password", userCaptor.getValue().getPasswordHash()))
+                .isTrue();
+        verify(userRoleMapper).insertAssignedRole(anyLong(), eq(99L), eq(2L));
+        verify(transactionManager).commit(transaction);
+    }
+
+    @Test
+    void updateChangesProfileOrganizationAndRolesButNotIdentityCredentials() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "alice", "Old", 1));
+        when(orgMapper.selectById(8L)).thenReturn(activeOrg(8L, "Engineering"));
+        when(roleMapper.selectActiveRolesByIds(Set.of(2L))).thenReturn(List.of(role(2L, "User")));
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+        when(userMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
+
+        UserDetailResponse response = service.update(TARGET_USER_ID, new UserUpdateRequest(
+                "Alice Updated",
+                "new@example.com",
+                "13912345678",
+                "8",
+                Set.of("2"),
+                "Updated"
+        ));
+
+        assertThat(response.username()).isEqualTo("alice");
+        assertThat(response.email()).isEqualTo("n***@example.com");
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<SysUserEntity>> wrapperCaptor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(userMapper).update(isNull(), wrapperCaptor.capture());
+        String sqlSet = ((com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<SysUserEntity>)
+                wrapperCaptor.getValue()).getSqlSet();
+        assertThat(sqlSet).contains("nickname=").contains("email=").contains("phone=").contains("org_id=");
+        assertThat(sqlSet).doesNotContain("username=").doesNotContain("password_hash=");
+        verify(userRoleMapper).deleteByUserId(TARGET_USER_ID);
+        verify(userRoleMapper).insertAssignedRole(anyLong(), eq(TARGET_USER_ID), eq(2L));
+        verify(transactionManager).commit(transaction);
+    }
+
+    @Test
+    void updateRetainsRoleSetAndRollsBackWhenReplacementFails() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "alice", "Alice", 1));
+        when(orgMapper.selectById(7L)).thenReturn(activeOrg());
+        when(roleMapper.selectActiveRolesByIds(Set.of(2L))).thenReturn(List.of(role(2L, "User")));
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+        when(userMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
+        RuntimeException insertFailure = new IllegalStateException("role insert failed");
+        doThrow(insertFailure).when(userRoleMapper)
+                .insertAssignedRole(anyLong(), eq(TARGET_USER_ID), eq(2L));
+
+        assertThatThrownBy(() -> service.update(TARGET_USER_ID, updateRequest(Set.of("2"))))
+                .isSameAs(insertFailure);
+
+        InOrder ordered = inOrder(transactionManager, userMapper, userRoleMapper);
+        ordered.verify(transactionManager).getTransaction(any());
+        ordered.verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        ordered.verify(userRoleMapper).deleteByUserId(TARGET_USER_ID);
+        ordered.verify(userRoleMapper).insertAssignedRole(anyLong(), eq(TARGET_USER_ID), eq(2L));
+        ordered.verify(transactionManager).rollback(transaction);
+    }
+
+    @Test
+    void statusCannotDisableSelf() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(CURRENT_USER_ID)).thenReturn(user(CURRENT_USER_ID, "current", "Current", 1));
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.changeStatus(CURRENT_USER_ID, new UserStatusRequest(0)))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getMessage()).contains("own account"));
+
+        verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
+    void statusProtectsBuiltInAdminAndSuperAdminFromOrdinaryActors() {
+        currentUser(CURRENT_USER_ID);
+        SysUserEntity builtInAdmin = user(TARGET_USER_ID, "admin", "Built-in Admin", 1);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(builtInAdmin);
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.changeStatus(TARGET_USER_ID, new UserStatusRequest(0)))
+                .isInstanceOf(BusinessException.class);
+        assertThat(builtInAdmin.getStatus()).isEqualTo(1);
+
+        SysUserEntity superAdmin = user(61L, "super", "Super Admin", 1);
+        when(userMapper.selectAnyStatusById(61L)).thenReturn(superAdmin);
+        when(permissionService.isSuperAdmin(61L)).thenReturn(true);
+        assertThatThrownBy(() -> service.changeStatus(61L, new UserStatusRequest(0)))
+                .isInstanceOf(BusinessException.class);
+        verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+
+        currentUser(61L);
+        when(permissionService.isSuperAdmin(61L)).thenReturn(true);
+        service.changeStatus(TARGET_USER_ID, new UserStatusRequest(0));
+        verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
+    void statusProtectsConfiguredInitialAdminIdentity() {
+        currentUser(CURRENT_USER_ID);
+        SysUserEntity configuredAdmin = user(TARGET_USER_ID, "rbac-admin", "Configured Admin", 1);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(configuredAdmin);
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
+
+        SystemUserAdminService configuredAdminService = new SystemUserAdminService(
+                userMapper,
+                roleMapper,
+                userRoleMapper,
+                permissionService,
+                orgMapper,
+                passwordEncoder,
+                "rbac-admin",
+                transactionTemplate
+        );
+        assertThatThrownBy(() -> configuredAdminService.changeStatus(TARGET_USER_ID, new UserStatusRequest(0)))
+                .isInstanceOf(BusinessException.class);
+
+        verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
+    void deleteCannotTargetSelfOrBuiltInAdmin() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(CURRENT_USER_ID)).thenReturn(user(CURRENT_USER_ID, "current", "Current", 1));
+        assertThatThrownBy(() -> service.delete(CURRENT_USER_ID)).isInstanceOf(BusinessException.class);
+
+        SysUserEntity builtInAdmin = user(TARGET_USER_ID, "admin", "Built-in Admin", 1);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(builtInAdmin);
+        assertThatThrownBy(() -> service.delete(TARGET_USER_ID)).isInstanceOf(BusinessException.class);
+
+        verify(userMapper, never()).deleteById(anyLong());
+    }
+
+    @Test
+    void ordinaryAdminCannotDeleteSuperAdminTarget() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "super", "Super", 1));
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
+        when(permissionService.isSuperAdmin(TARGET_USER_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.delete(TARGET_USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getMessage()).contains("SUPER_ADMIN"));
+
+        verify(userMapper, never()).deleteById(anyLong());
+    }
+
+    @Test
+    void resetPasswordValidatesStrengthAndStoresBCryptHash() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "alice", "Alice", 1));
+
+        assertThatThrownBy(() -> service.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("short")))
+                .isInstanceOf(BusinessException.class);
+
+        service.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password"));
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<SysUserEntity>> wrapperCaptor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(userMapper).update(isNull(), wrapperCaptor.capture());
+        String sqlSet = ((com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<SysUserEntity>)
+                wrapperCaptor.getValue()).getSqlSet();
+        assertThat(sqlSet).contains("password_hash=");
+        assertThat(sqlSet).doesNotContain("username=");
+    }
+
+    @Test
+    void resetPasswordRejectsBuiltInAdminTargetForOrdinaryActor() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "admin", "Built-in Admin", 1));
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password")))
+                .isInstanceOf(BusinessException.class);
+
+        verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
     void controllerContractsUseStringApiIdsAndExactSeededPermissions() throws Exception {
         UserAdminController controller = new UserAdminController(service);
 
@@ -392,11 +687,81 @@ class SystemUserAdminServiceTest {
         assertThat(assignMethod.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
         assertThat(assignMethod.getParameters()[1].getAnnotation(RequestBody.class)).isNotNull();
 
+        Method detailMethod = UserAdminController.class.getMethod("detail", Long.class);
+        GetMapping detailMapping = detailMethod.getAnnotation(GetMapping.class);
+        assertThat(detailMapping.value()).containsExactly("/users/{id}");
+        assertThat(detailMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:list");
+        assertActualType(detailMethod.getGenericReturnType(), Result.class, UserDetailResponse.class);
+        assertThat(detailMethod.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
+
+        Method createMethod = UserAdminController.class.getMethod("create", UserCreateRequest.class);
+        PostMapping createMapping = createMethod.getAnnotation(PostMapping.class);
+        assertThat(createMapping.value()).containsExactly("/users");
+        assertThat(createMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:create");
+        assertActualType(createMethod.getGenericReturnType(), Result.class, UserDetailResponse.class);
+        assertThat(createMethod.getParameters()[0].getAnnotation(Valid.class)).isNotNull();
+        assertThat(createMethod.getParameters()[0].getAnnotation(RequestBody.class)).isNotNull();
+
+        Method updateMethod = UserAdminController.class.getMethod("update", Long.class, UserUpdateRequest.class);
+        PutMapping updateMapping = updateMethod.getAnnotation(PutMapping.class);
+        assertThat(updateMapping.value()).containsExactly("/users/{id}");
+        assertThat(updateMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:update");
+        assertActualType(updateMethod.getGenericReturnType(), Result.class, UserDetailResponse.class);
+
+        Method deleteMethod = UserAdminController.class.getMethod("delete", Long.class);
+        DeleteMapping deleteMapping = deleteMethod.getAnnotation(DeleteMapping.class);
+        assertThat(deleteMapping.value()).containsExactly("/users/{id}");
+        assertThat(deleteMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:delete");
+        assertActualType(deleteMethod.getGenericReturnType(), Result.class, Void.class);
+
+        Method statusMethod = UserAdminController.class.getMethod("changeStatus", Long.class, UserStatusRequest.class);
+        PatchMapping statusMapping = statusMethod.getAnnotation(PatchMapping.class);
+        assertThat(statusMapping.value()).containsExactly("/users/{id}/status");
+        assertThat(statusMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:update");
+        assertActualType(statusMethod.getGenericReturnType(), Result.class, Void.class);
+
+        Method resetMethod = UserAdminController.class.getMethod("resetPassword", Long.class, UserResetPasswordRequest.class);
+        PatchMapping resetMapping = resetMethod.getAnnotation(PatchMapping.class);
+        assertThat(resetMapping.value()).containsExactly("/users/{id}/password");
+        assertThat(resetMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:reset-password");
+        assertActualType(resetMethod.getGenericReturnType(), Result.class, Void.class);
+
         Type roleIdsType = UserRoleAssignRequest.class.getRecordComponents()[0].getGenericType();
         assertThat(roleIdsType).isInstanceOf(ParameterizedType.class);
         ParameterizedType parameterizedRoleIds = (ParameterizedType) roleIdsType;
         assertThat(parameterizedRoleIds.getRawType()).isEqualTo(Set.class);
         assertThat(parameterizedRoleIds.getActualTypeArguments()).containsExactly(String.class);
+    }
+
+    private UserCreateRequest createRequest(String username, Set<String> roleIds) {
+        return new UserCreateRequest(
+                username,
+                "Alice",
+                "different-strong-password",
+                "alice@example.com",
+                "13800000000",
+                "7",
+                roleIds,
+                1,
+                "Created"
+        );
+    }
+
+    private UserUpdateRequest updateRequest(Set<String> roleIds) {
+        return new UserUpdateRequest("Alice", "alice@example.com", "13800000000", "7", roleIds, "Updated");
+    }
+
+    private SysOrgEntity activeOrg() {
+        return activeOrg(7L, "Operations");
+    }
+
+    private SysOrgEntity activeOrg(Long id, String name) {
+        SysOrgEntity org = new SysOrgEntity();
+        org.setId(id);
+        org.setName(name);
+        org.setStatus(1);
+        org.setDeleted(0);
+        return org;
     }
 
     private void assertActualType(Type type, Class<?> rawType, Class<?> argumentType) {
@@ -428,6 +793,7 @@ class SystemUserAdminServiceTest {
     private SysRoleEntity role(Long id, String code) {
         SysRoleEntity role = new SysRoleEntity();
         role.setId(id);
+        role.setName(code);
         role.setCode(code);
         role.setStatus(1);
         role.setDeleted(0);

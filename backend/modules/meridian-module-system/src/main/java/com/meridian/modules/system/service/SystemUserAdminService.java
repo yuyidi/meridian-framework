@@ -3,11 +3,18 @@ package com.meridian.modules.system.service;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.meridian.modules.system.dto.UserCreateRequest;
+import com.meridian.modules.system.dto.UserDetailResponse;
 import com.meridian.modules.system.dto.UserPageRequest;
 import com.meridian.modules.system.dto.UserPageResponse;
+import com.meridian.modules.system.dto.UserResetPasswordRequest;
 import com.meridian.modules.system.dto.UserRolesResponse;
+import com.meridian.modules.system.dto.UserStatusRequest;
+import com.meridian.modules.system.dto.UserUpdateRequest;
+import com.meridian.modules.system.entity.SysOrgEntity;
 import com.meridian.modules.system.entity.SysRoleEntity;
 import com.meridian.modules.system.entity.SysUserEntity;
+import com.meridian.modules.system.mapper.SysOrgMapper;
 import com.meridian.modules.system.mapper.SysRoleMapper;
 import com.meridian.modules.system.mapper.SysUserMapper;
 import com.meridian.modules.system.mapper.SysUserRoleMapper;
@@ -23,7 +30,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -31,11 +41,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class SystemUserAdminService {
     private static final String SUPER_ADMIN_ROLE_CODE = "SUPER_ADMIN";
-
+    private final String builtInAdminUsername;
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
     private final SysUserRoleMapper userRoleMapper;
     private final SystemPermissionService permissionService;
+    private final SysOrgMapper orgMapper;
+    private final PasswordEncoder passwordEncoder;
     private final TransactionTemplate transactionTemplate;
 
     public SystemUserAdminService(
@@ -43,13 +55,153 @@ public class SystemUserAdminService {
             SysRoleMapper roleMapper,
             SysUserRoleMapper userRoleMapper,
             SystemPermissionService permissionService,
+            SysOrgMapper orgMapper,
+            PasswordEncoder passwordEncoder,
+            @Value("${meridian.security.initial-admin.username:admin}") String builtInAdminUsername,
             TransactionTemplate transactionTemplate
     ) {
         this.userMapper = userMapper;
         this.roleMapper = roleMapper;
         this.userRoleMapper = userRoleMapper;
         this.permissionService = permissionService;
+        this.orgMapper = orgMapper;
+        this.passwordEncoder = passwordEncoder;
+        this.builtInAdminUsername = builtInAdminUsername == null || builtInAdminUsername.isBlank()
+                ? "admin"
+                : builtInAdminUsername;
         this.transactionTemplate = transactionTemplate;
+    }
+
+    public UserDetailResponse detail(Long userId) {
+        SysUserEntity user = requireExistingUser(userId);
+        return toUserDetailResponse(user);
+    }
+
+    public UserDetailResponse create(UserCreateRequest request) {
+        Long currentUserId = currentUserId();
+        String username = request.username();
+        if (userMapper.countDuplicateUsername(username, null) > 0) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    "Username already exists: " + username
+            );
+        }
+        requireActiveOrg(parseId(request.orgId(), "Organization ID"));
+        LinkedHashSet<Long> requestedRoleIds = normalizeRoleIds(parseRoleIds(request.roleIds()));
+        Map<Long, SysRoleEntity> availableRoles = requireActiveRoles(requestedRoleIds);
+        enforceRoleTransition(currentUserId, IdWorker.getId(), requestIncludesSuperAdmin(availableRoles), false);
+        requireValidNewPassword(request.password(), username);
+        requireValidStatus(request.status());
+
+        SysUserEntity user = new SysUserEntity();
+        user.setUsername(username);
+        user.setPasswordHash(passwordEncoder.encode(request.password()));
+        user.setNickname(request.nickname());
+        user.setEmail(request.email());
+        user.setPhone(request.phone());
+        user.setOrgId(parseId(request.orgId(), "Organization ID"));
+        user.setStatus(request.status());
+        user.setRemark(request.remark());
+
+        transactionTemplate.executeWithoutResult(status -> {
+            userMapper.insert(user);
+            replaceUserRoles(user.getId(), requestedRoleIds);
+        });
+        return toUserDetailResponse(user);
+    }
+
+    public UserDetailResponse update(Long userId, UserUpdateRequest request) {
+        Long currentUserId = currentUserId();
+        SysUserEntity user = requireExistingUser(userId);
+        Long orgId = parseId(request.orgId(), "Organization ID");
+        requireActiveOrg(orgId);
+        LinkedHashSet<Long> requestedRoleIds = normalizeRoleIds(parseRoleIds(request.roleIds()));
+        Map<Long, SysRoleEntity> availableRoles = requireActiveRoles(requestedRoleIds);
+        enforceRoleTransition(
+                currentUserId,
+                userId,
+                requestIncludesSuperAdmin(availableRoles),
+                permissionService.isSuperAdmin(userId)
+        );
+
+        user.setNickname(request.nickname());
+        user.setEmail(request.email());
+        user.setPhone(request.phone());
+        user.setOrgId(orgId);
+        user.setRemark(request.remark());
+        UpdateWrapper<SysUserEntity> update = new UpdateWrapper<>();
+        update.eq("id", userId)
+                .set("nickname", request.nickname())
+                .set("email", request.email())
+                .set("phone", request.phone())
+                .set("org_id", orgId)
+                .set("remark", request.remark());
+
+        transactionTemplate.executeWithoutResult(status -> {
+            userMapper.update(null, update);
+            replaceUserRoles(userId, requestedRoleIds);
+        });
+        return toUserDetailResponse(user);
+    }
+
+    public void delete(Long userId) {
+        Long currentUserId = currentUserId();
+        SysUserEntity user = requireExistingUser(userId);
+        if (Objects.equals(currentUserId, userId)) {
+            throw new BusinessException(StandardErrorCode.COMMON_VALIDATION_ERROR, "A user cannot delete their own account");
+        }
+        if (isBuiltInAdmin(user)) {
+            throw new BusinessException(StandardErrorCode.COMMON_VALIDATION_ERROR, "Built-in admin cannot be deleted");
+        }
+        if (permissionService.isSuperAdmin(userId) && !permissionService.isSuperAdmin(currentUserId)) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    "Only a current SUPER_ADMIN may delete a SUPER_ADMIN account"
+            );
+        }
+        userMapper.deleteById(userId);
+    }
+
+    public void changeStatus(Long userId, UserStatusRequest request) {
+        Long currentUserId = currentUserId();
+        SysUserEntity user = requireExistingUser(userId);
+        requireValidStatus(request.status());
+        if (request.status() == 0) {
+            if (Objects.equals(currentUserId, userId)) {
+                throw new BusinessException(StandardErrorCode.COMMON_VALIDATION_ERROR, "A user cannot disable their own account");
+            }
+            boolean currentIsSuperAdmin = permissionService.isSuperAdmin(currentUserId);
+            if ((isBuiltInAdmin(user) || permissionService.isSuperAdmin(userId)) && !currentIsSuperAdmin) {
+                throw new BusinessException(
+                        StandardErrorCode.COMMON_VALIDATION_ERROR,
+                        "Only a current SUPER_ADMIN may disable a built-in admin or SUPER_ADMIN account"
+                );
+            }
+        }
+        UpdateWrapper<SysUserEntity> update = new UpdateWrapper<>();
+        update.eq("id", userId).set("status", request.status());
+        userMapper.update(null, update);
+    }
+
+    public void resetPassword(Long userId, UserResetPasswordRequest request) {
+        Long currentUserId = currentUserId();
+        SysUserEntity user = requireExistingUser(userId);
+        requireValidNewPassword(request.password(), user.getUsername());
+        if (isBuiltInAdmin(user) && !permissionService.isSuperAdmin(currentUserId)) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    "Only a current SUPER_ADMIN may reset the built-in admin password"
+            );
+        }
+        if (permissionService.isSuperAdmin(userId) && !permissionService.isSuperAdmin(currentUserId)) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    "Only a current SUPER_ADMIN may reset a SUPER_ADMIN password"
+            );
+        }
+        UpdateWrapper<SysUserEntity> update = new UpdateWrapper<>();
+        update.eq("id", userId).set("password_hash", passwordEncoder.encode(request.password()));
+        userMapper.update(null, update);
     }
 
     public PageResult<UserPageResponse> pageUsers(UserPageRequest request) {
@@ -104,6 +256,95 @@ public class SystemUserAdminService {
         }
 
         transactionTemplate.executeWithoutResult(status -> replaceUserRoles(userId, requestedRoleIds));
+    }
+
+    private void enforceRoleTransition(
+            Long currentUserId,
+            Long targetUserId,
+            boolean requestIncludesSuperAdmin,
+            boolean targetCurrentlyIsSuperAdmin
+    ) {
+        boolean currentUserIsSuperAdmin = permissionService.isSuperAdmin(currentUserId);
+        if ((requestIncludesSuperAdmin || targetCurrentlyIsSuperAdmin) && !currentUserIsSuperAdmin) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    "Only a current SUPER_ADMIN may grant or remove the SUPER_ADMIN role"
+            );
+        }
+        if (Objects.equals(currentUserId, targetUserId)
+                && currentUserIsSuperAdmin
+                && targetCurrentlyIsSuperAdmin
+                && !requestIncludesSuperAdmin) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    "A user cannot remove their own SUPER_ADMIN role"
+            );
+        }
+    }
+
+    private boolean requestIncludesSuperAdmin(Map<Long, SysRoleEntity> roles) {
+        return roles.values().stream().anyMatch(role -> SUPER_ADMIN_ROLE_CODE.equals(role.getCode()));
+    }
+
+    private SysUserEntity requireExistingUser(Long userId) {
+        SysUserEntity user = userMapper.selectAnyStatusById(userId);
+        if (user == null || !Objects.equals(user.getDeleted(), 0)) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_NOT_FOUND,
+                    "User does not exist or is unavailable: " + userId,
+                    404
+            );
+        }
+        return user;
+    }
+
+    private void requireActiveOrg(Long orgId) {
+        SysOrgEntity org = orgMapper.selectById(orgId);
+        if (org == null || !Objects.equals(org.getDeleted(), 0) || !Objects.equals(org.getStatus(), 1)) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_NOT_FOUND,
+                    "Organization does not exist or is unavailable: " + orgId,
+                    404
+            );
+        }
+    }
+
+    private boolean isBuiltInAdmin(SysUserEntity user) {
+        return builtInAdminUsername.equals(user.getUsername());
+    }
+
+    private void requireValidStatus(Integer status) {
+        if (status == null || (status != 0 && status != 1)) {
+            throw new BusinessException(StandardErrorCode.COMMON_VALIDATION_ERROR, "Status must be 0 or 1");
+        }
+    }
+
+    private void requireValidNewPassword(String password, String username) {
+        if (password == null || password.length() < 8 || password.length() > 72) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    "Password must be between 8 and 72 characters"
+            );
+        }
+        if (password.equals(username)) {
+            throw new BusinessException(StandardErrorCode.COMMON_VALIDATION_ERROR, "Password must differ from username");
+        }
+    }
+
+    private LinkedHashSet<Long> parseRoleIds(Set<String> roleIds) {
+        LinkedHashSet<Long> parsedRoleIds = new LinkedHashSet<>();
+        for (String roleId : roleIds) {
+            parsedRoleIds.add(parseId(roleId, "Role ID"));
+        }
+        return parsedRoleIds;
+    }
+
+    private Long parseId(String value, String label) {
+        try {
+            return Long.valueOf(value);
+        } catch (NumberFormatException exception) {
+            throw new BusinessException(StandardErrorCode.COMMON_VALIDATION_ERROR, label + " must be a valid numeric string: " + value);
+        }
     }
 
     private void replaceUserRoles(Long userId, Set<Long> roleIds) {
@@ -188,6 +429,42 @@ public class SystemUserAdminService {
         }
         String normalized = keyword.trim();
         return normalized.isEmpty() ? null : normalized;
+    }
+
+    private String requireOrgName(Long orgId) {
+        SysOrgEntity org = orgMapper.selectById(orgId);
+        return org != null && Objects.equals(org.getStatus(), 1) ? org.getName() : null;
+    }
+
+    private List<String> toRoleNames(Set<Long> roleIds) {
+        if (roleIds.isEmpty()) {
+            return List.of();
+        }
+        return roleMapper.selectActiveRolesByIds(roleIds).stream().map(SysRoleEntity::getName).toList();
+    }
+
+    private UserDetailResponse toUserDetailResponse(SysUserEntity user) {
+        List<String> roleIds = userRoleMapper.selectRoleIdsByUserId(user.getId()).stream()
+                .map(String::valueOf)
+                .toList();
+        LinkedHashSet<Long> roleIdsAsLongs = roleIds.stream()
+                .map(Long::valueOf)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        return new UserDetailResponse(
+                String.valueOf(user.getId()),
+                user.getUsername(),
+                user.getNickname(),
+                maskEmail(user.getEmail()),
+                maskPhone(user.getPhone()),
+                user.getOrgId() == null ? null : String.valueOf(user.getOrgId()),
+                user.getOrgId() == null ? null : requireOrgName(user.getOrgId()),
+                user.getStatus(),
+                roleIds,
+                toRoleNames(roleIdsAsLongs),
+                user.getLastLoginAt(),
+                user.getCreatedAt(),
+                user.getRemark()
+        );
     }
 
     private UserPageResponse toUserPageResponse(SysUserEntity user) {

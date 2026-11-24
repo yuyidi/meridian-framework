@@ -1,9 +1,14 @@
 package com.meridian.modules.system.web;
 
+import com.meridian.modules.system.dto.UserCreateRequest;
+import com.meridian.modules.system.dto.UserDetailResponse;
 import com.meridian.modules.system.dto.UserPageRequest;
 import com.meridian.modules.system.dto.UserPageResponse;
 import com.meridian.modules.system.dto.UserRoleAssignRequest;
+import com.meridian.modules.system.dto.UserResetPasswordRequest;
 import com.meridian.modules.system.dto.UserRolesResponse;
+import com.meridian.modules.system.dto.UserStatusRequest;
+import com.meridian.modules.system.dto.UserUpdateRequest;
 import com.meridian.modules.system.service.SystemUserAdminService;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
@@ -13,7 +18,10 @@ import com.meridian.platform.security.permission.RequirePermission;
 import jakarta.validation.Valid;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -39,6 +47,54 @@ public class UserAdminController {
     @RequirePermission("system:user:assign-role")
     public Result<UserRolesResponse> getUserRoles(@PathVariable Long userId) {
         return Result.success(userAdminService.getUserRoles(userId));
+    }
+
+    @GetMapping("/users/{id}")
+    @RequirePermission("system:user:list")
+    public Result<UserDetailResponse> detail(@PathVariable Long id) {
+        return Result.success(userAdminService.detail(id));
+    }
+
+    @PostMapping("/users")
+    @RequirePermission("system:user:create")
+    public Result<UserDetailResponse> create(@Valid @RequestBody UserCreateRequest request) {
+        return Result.success(userAdminService.create(request));
+    }
+
+    @PutMapping("/users/{id}")
+    @RequirePermission("system:user:update")
+    public Result<UserDetailResponse> update(
+            @PathVariable Long id,
+            @Valid @RequestBody UserUpdateRequest request
+    ) {
+        return Result.success(userAdminService.update(id, request));
+    }
+
+    @DeleteMapping("/users/{id}")
+    @RequirePermission("system:user:delete")
+    public Result<Void> delete(@PathVariable Long id) {
+        userAdminService.delete(id);
+        return Result.success();
+    }
+
+    @PatchMapping("/users/{id}/status")
+    @RequirePermission("system:user:update")
+    public Result<Void> changeStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody UserStatusRequest request
+    ) {
+        userAdminService.changeStatus(id, request);
+        return Result.success();
+    }
+
+    @PatchMapping("/users/{id}/password")
+    @RequirePermission("system:user:reset-password")
+    public Result<Void> resetPassword(
+            @PathVariable Long id,
+            @Valid @RequestBody UserResetPasswordRequest request
+    ) {
+        userAdminService.resetPassword(id, request);
+        return Result.success();
     }
 
     @PutMapping("/users/{userId}/roles")
