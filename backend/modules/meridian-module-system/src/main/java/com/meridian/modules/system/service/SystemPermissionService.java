@@ -4,7 +4,6 @@ import com.meridian.modules.system.mapper.SysMenuMapper;
 import com.meridian.modules.system.mapper.SysRoleMapper;
 import com.meridian.platform.security.permission.PermissionProvider;
 
-import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 

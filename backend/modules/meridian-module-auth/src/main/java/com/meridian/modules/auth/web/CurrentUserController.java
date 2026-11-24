@@ -9,7 +9,6 @@ import com.meridian.platform.security.permission.PermissionProvider;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.util.Comparator;
 import java.util.List;
-import java.util.TreeSet;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
