@@ -4,7 +4,7 @@
 
 **Goal:** Implement the core system-management MVP for users, roles, menus, and organizations, including protected CRUD, authorization assignment, professional workbench pages, and full backend/frontend verification.
 
-**Architecture:** Backend CRUD stays in `meridian-module-system`, reusing the existing RBAC entities/mappers and adding transactional services plus controllers. Frontend management pages replace the Milestone 3 placeholders and share PageHeader, DataToolbar, DataTable, StatusBadge, ConfirmDialog, and FormDrawer primitives. No new migration is required because V3 already seeds system pages and action permissions.
+**Architecture:** Backend CRUD stays in `meridian-module-system`, reusing the existing RBAC entities/mappers and adding transactional services plus controllers. Frontend management pages replace the Milestone 3 placeholders and share PageHeader, DataToolbar, DataTable, StatusBadge, ConfirmDialog, and FormDrawer primitives. A V4 migration is required only to add the missing `system:user:reset-password` action permission; V3 already seeds the system pages and other action permissions.
 
 **Tech Stack:** Java 17, Spring Boot 4.1.3, MyBatis-Plus 3.5.17, MySQL 8, Flyway, Spring Security, Vue 3, TypeScript, Pinia, Vue Router, Tailwind CSS, Vitest.
 
@@ -225,6 +225,12 @@ Reset-password request:
 
 ## File Structure
 
+### Database
+
+```text
+backend/meridian-server/src/main/resources/db/migration/V4__add_user_reset_password_permission.sql
+```
+
 ### Backend
 
 ```text
@@ -287,6 +293,42 @@ frontend/src/modules/system/
 └── UserManagementPage.vue
 
 frontend/src/router/route-components.ts
+```
+
+---
+
+### Task 0: V4 Permission Seed
+
+**Files:**
+- Create: `backend/meridian-server/src/main/resources/db/migration/V4__add_user_reset_password_permission.sql`
+
+**Interfaces:**
+- Produces action permission `system:user:reset-password` under menu `101`.
+- Uses fixed menu ID `114` and role-link IDs `2023` and `1000 + 114`.
+
+- [ ] **Step 1: Create migration**
+
+```sql
+INSERT INTO sys_menu(id, parent_id, name, type, route_path, component_key, permission, icon, sort, visible, status)
+VALUES (114, 101, '重置用户密码', 3, NULL, NULL, 'system:user:reset-password', NULL, 114, 1, 1);
+
+INSERT IGNORE INTO sys_role_menu(id, role_id, menu_id) VALUES (2023, 3, 114);
+INSERT IGNORE INTO sys_role_menu(id, role_id, menu_id) VALUES (1114, 1, 114);
+```
+
+- [ ] **Step 2: Verify migration and permission**
+
+Extend `RbacAuthorizationIntegrationTests` expected permission set with `system:user:reset-password` and run:
+
+```bash
+cd backend && ./mvnw -pl meridian-server -Dtest=RbacAuthorizationIntegrationTests -am test
+```
+
+- [ ] **Step 3: Commit**
+
+```bash
+git add backend/meridian-server
+git commit -m "feat: seed Meridian user reset password permission"
 ```
 
 ---
@@ -1302,7 +1344,7 @@ git commit -m "docs: document Meridian system management core"
 ## Self-Review Result
 
 - This plan intentionally splits Milestone 4 into 4A core management and 4B configuration/logs/profile to keep each plan independently executable.
-- No migration is required because V3 already seeds the system pages and action permissions.
+- V4 adds only the missing reset-password action permission; all other pages and action permissions already exist in V3.
 - Backend tasks reuse existing entities and authorization APIs instead of redesigning RBAC.
 - Frontend tasks use existing Tailwind tokens and shadcn-vue-compatible primitives instead of introducing another UI library.
 - Protected deletion and built-in role/user rules are explicit to avoid accidental lockout.
