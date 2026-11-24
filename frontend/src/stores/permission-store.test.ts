@@ -136,7 +136,7 @@ describe('permission store', () => {
     expect(loadPermissions).toHaveBeenCalledTimes(1);
   });
 
-  it('superadmin has any permission', () => {
+  it('superadmin permissions still use the exact three-segment syntax', () => {
     const store = usePermissionStore();
 
     store.setAuthorizationData([], [], ['SUPER_ADMIN']);
@@ -144,6 +144,11 @@ describe('permission store', () => {
     expect(store.isSuperAdmin).toBe(true);
     expect(store.hasPermission('system:user:list')).toBe(true);
     expect(store.hasPermission('profile:self:view')).toBe(true);
+    expect(store.hasPermission('system:user')).toBe(false);
+    expect(store.hasPermission('system:user:list:extra')).toBe(false);
+    expect(store.hasPermission('System:user:list')).toBe(false);
+    expect(store.hasPermission('system:user:list!')).toBe(false);
+    expect(store.hasPermission('')).toBe(false);
   });
 
   it('ordinary user has only loaded permissions', () => {

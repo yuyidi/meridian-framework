@@ -39,6 +39,7 @@ const MenuNodeList: Component = defineComponent({
             const active = menuItem.routePath === '/' ? isExactActive : isActive;
             return h('a', {
               href,
+              'aria-current': active ? 'page' : undefined,
               class: [
                 'block rounded-[var(--radius-control)] px-3 py-2 transition-colors',
                 active

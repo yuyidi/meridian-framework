@@ -32,8 +32,8 @@ Disabled, deleted, or hidden navigation is not returned. Disabled or deleted act
 
 The initial development administrator is assigned the built-in `SUPER_ADMIN` role. Migration data also defines:
 
-- `USER`: workbench and profile access, including `profile:self:view` and `profile:self:update`
-- `SYSTEM_ADMIN`: common workbench/profile access plus the system navigation tree and all Milestone 3 system action permissions
+- `USER`: workbench and view-only profile access, including `profile:self:view`
+- `SYSTEM_ADMIN`: common workbench/profile access plus `profile:self:update`, the system navigation tree, and all Milestone 3 system action permissions
 
 ## SUPER_ADMIN special behavior
 
@@ -48,7 +48,7 @@ For a user who currently has this role:
 
 The role is protected in two additional ways:
 
-- Only a current `SUPER_ADMIN` may assign `SUPER_ADMIN` to another user.
+- Only a current `SUPER_ADMIN` may add or remove `SUPER_ADMIN`, including demotion of another current `SUPER_ADMIN`.
 - A current `SUPER_ADMIN` may not remove `SUPER_ADMIN` from their own account.
 - Its role-menu assignment cannot be changed through the API.
 
@@ -206,7 +206,7 @@ Rules:
 
 - The target user and every requested role must exist, be enabled, and not be deleted.
 - At least one role ID is required.
-- Only a current `SUPER_ADMIN` may include `SUPER_ADMIN` in the request.
+- Only a current `SUPER_ADMIN` may include `SUPER_ADMIN` in the request or replace the roles of a user who currently has `SUPER_ADMIN`.
 - A current `SUPER_ADMIN` cannot remove their own `SUPER_ADMIN` role.
 - The API replaces the user's complete role set.
 - Deletion and insertion happen in one database transaction.

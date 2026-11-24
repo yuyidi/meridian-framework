@@ -101,12 +101,50 @@ class SystemUserAdminServiceTest {
         assertThat(result.getSize()).isEqualTo(2);
         assertThat(result.getTotal()).isEqualTo(11);
         assertThat(result.getRecords()).singleElement().isEqualTo(new UserPageResponse(
-                "60", "alice", "Alice", "alice@example.com", "13800000000", "7", 1, CREATED_AT));
+                "60", "alice", "Alice", "a***@example.com", "138****0000", "7", 1, CREATED_AT));
         verify(userMapper).selectAdministrationUsers(
                 argThat(page -> page.getCurrent() == 3 && page.getSize() == 2),
                 eq("alice"),
                 eq(0)
         );
+    }
+
+    @Test
+    void userPageMasksContactInformationWithoutChangingOtherFields() {
+        SysUserEntity maskedUser = user(TARGET_USER_ID, "bob", "Bob", 1);
+        maskedUser.setEmail("bob.long.name@example.com");
+        maskedUser.setPhone("13812345678");
+        Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
+        mapperPage.setRecords(List.of(maskedUser));
+        when(userMapper.selectAdministrationUsers(any(), eq("bob"), eq(0))).thenReturn(mapperPage);
+
+        PageResult<UserPageResponse> result = service.pageUsers(new UserPageRequest("bob", 0, 1L, 20L));
+
+        assertThat(result.getRecords()).singleElement().isEqualTo(new UserPageResponse(
+                "60", "bob", "Bob", "b***@example.com", "138****5678", "7", 1, CREATED_AT));
+    }
+
+    @Test
+    void userPageMaskingHandlesShortLocalPartsShortPhonesAndNullContacts() {
+        SysUserEntity shortEmailUser = user(61L, "a", "A", 1);
+        shortEmailUser.setEmail("a@example.com");
+        SysUserEntity nullContactUser = user(62L, "null-contact", "Null Contact", 1);
+        nullContactUser.setEmail(null);
+        nullContactUser.setPhone(null);
+        SysUserEntity shortPhoneUser = user(63L, "short-phone", "Short Phone", 1);
+        shortPhoneUser.setPhone("1234567");
+        Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
+        mapperPage.setRecords(List.of(shortEmailUser, nullContactUser, shortPhoneUser));
+        when(userMapper.selectAdministrationUsers(any(), eq("short"), eq(0))).thenReturn(mapperPage);
+
+        PageResult<UserPageResponse> result = service.pageUsers(new UserPageRequest("short", 0, 1L, 20L));
+
+        assertThat(result.getRecords()).extracting(UserPageResponse::email, UserPageResponse::phone)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("a***@example.com", "138****0000"),
+                        org.assertj.core.groups.Tuple.tuple(null, null),
+                        org.assertj.core.groups.Tuple.tuple("s***@example.com", "1******")
+                );
     }
 
     @Test
@@ -211,6 +249,24 @@ class SystemUserAdminServiceTest {
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
 
         assertThatThrownBy(() -> service.assignUserRoles(TARGET_USER_ID, Set.of(1L, 2L)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getMessage()).contains("SUPER_ADMIN");
+                });
+
+        verify(userRoleMapper, never()).deleteByUserId(anyLong());
+        verify(userRoleMapper, never()).insertAssignedRole(anyLong(), anyLong(), anyLong());
+    }
+
+    @Test
+    void nonSuperAssignerCannotDemoteAnotherSuperAdmin() {
+        currentUser(CURRENT_USER_ID);
+        when(userMapper.selectById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "target", "Target", 1));
+        when(roleMapper.selectActiveRolesByIds(Set.of(2L))).thenReturn(List.of(role(2L, "USER")));
+        when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
+        when(permissionService.isSuperAdmin(TARGET_USER_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.assignUserRoles(TARGET_USER_ID, Set.of(2L)))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
                     assertThat(exception.getMessage()).contains("SUPER_ADMIN");

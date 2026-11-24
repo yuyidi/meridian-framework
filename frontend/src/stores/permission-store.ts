@@ -3,6 +3,8 @@ import { defineStore } from 'pinia';
 import { loadMenus, loadPermissions, loadProfile } from '@/api/me';
 import type { MenuNode, ProfileResponse } from '@/api/types';
 
+const PERMISSION_PATTERN = /^[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*){2}$/;
+
 export const usePermissionStore = defineStore('permission', () => {
   const menus = ref<MenuNode[]>([]);
   const permissions = ref<string[]>([]);
@@ -12,7 +14,8 @@ export const usePermissionStore = defineStore('permission', () => {
   const visibleNavigationMenus = computed(() => filterNavigationNodes(menus.value));
 
   function hasPermission(permission: string): boolean {
-    return isSuperAdmin.value || permissions.value.includes(permission);
+    return PERMISSION_PATTERN.test(permission)
+      && (isSuperAdmin.value || permissions.value.includes(permission));
   }
 
   function filterNavigationNodes(nodes: MenuNode[]): MenuNode[] {

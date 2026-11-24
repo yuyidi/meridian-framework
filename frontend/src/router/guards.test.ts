@@ -514,11 +514,15 @@ describe('router auth guard', () => {
     const [workbenchLink, profileLink] = wrapper.findAll('a');
 
     expect(workbenchLink.classes()).not.toContain('bg-surface-subtle');
+    expect(workbenchLink.attributes('aria-current')).toBeUndefined();
     expect(profileLink.classes()).toContain('bg-surface-subtle');
+    expect(profileLink.attributes('aria-current')).toBe('page');
 
     await router.push('/');
     expect(workbenchLink.classes()).toContain('bg-surface-subtle');
+    expect(workbenchLink.attributes('aria-current')).toBe('page');
     expect(profileLink.classes()).not.toContain('bg-surface-subtle');
+    expect(profileLink.attributes('aria-current')).toBeUndefined();
   });
 
   it('integrates the authorization menu into the app shell', async () => {

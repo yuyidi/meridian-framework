@@ -2,6 +2,7 @@ package com.meridian.server;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -50,6 +51,28 @@ class RbacAuthorizationIntegrationTests {
     private static final Set<String> UNIFIED_RESPONSE_FIELDS = Set.of(
             "code", "message", "data", "traceId"
     );
+    private static final Set<String> ALL_SEEDED_PERMISSIONS = Set.of(
+            "profile:self:view",
+            "profile:self:update",
+            "system:user:list",
+            "system:user:create",
+            "system:user:update",
+            "system:user:delete",
+            "system:user:assign-role",
+            "system:role:list",
+            "system:role:create",
+            "system:role:update",
+            "system:role:delete",
+            "system:role:assign-menu",
+            "system:menu:list",
+            "system:menu:create",
+            "system:menu:update",
+            "system:menu:delete",
+            "system:org:list",
+            "system:org:create",
+            "system:org:update",
+            "system:org:delete"
+    );
 
     @Container
     static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0")
@@ -82,13 +105,17 @@ class RbacAuthorizationIntegrationTests {
         ordinaryPassword = UUID.randomUUID() + "-synthetic";
         jdbcTemplate.update(
                 """
-                INSERT INTO sys_user(id, username, password_hash, nickname, org_id, status, deleted)
-                VALUES (?, ?, ?, ?, 1, 1, 0)
+                INSERT INTO sys_user(
+                    id, username, password_hash, nickname, email, phone, org_id, status, deleted
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 1, 1, 0)
                 """,
                 ORDINARY_USER_ID,
                 ordinaryUsername,
                 passwordEncoder.encode(ordinaryPassword),
-                "RBAC Integration User"
+                "RBAC Integration User",
+                ordinaryUsername + "@example.com",
+                "13812345678"
         );
         jdbcTemplate.update(
                 """
@@ -99,6 +126,14 @@ class RbacAuthorizationIntegrationTests {
                 "RBAC集成角色",
                 "INTEGRATION_RBAC",
                 "Role created by the RBAC integration fixture"
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO sys_user_role(id, user_id, role_id)
+                VALUES (?, ?, 2)
+                """,
+                90_200L,
+                ORDINARY_USER_ID
         );
     }
 
@@ -125,20 +160,34 @@ class RbacAuthorizationIntegrationTests {
         assertThat(findMenu(adminMenus, "3").path("permission").asText()).isEqualTo("profile:self:view");
         assertThat(findMenu(adminMenus, "101").path("permission").asText()).isEqualTo("system:user:list");
 
-        // SUPER_ADMIN permissions are closed over every enabled seeded permission in MySQL.
-        Set<String> seededPermissions = new LinkedHashSet<>(jdbcTemplate.queryForList(
-                """
-                SELECT permission FROM sys_menu
-                WHERE deleted = 0 AND status = 1 AND permission IS NOT NULL
-                ORDER BY permission
-                """,
-                String.class
-        ));
+        // The built-in USER role is view-only for profile data in Milestone 3.
+        MvcResult ordinaryBaselinePermissionsResult = getJson("/api/me/permissions", ordinaryToken)
+                .andExpect(status().isOk())
+                .andExpect(successContract())
+                .andReturn();
+        assertThat(toSet(data(ordinaryBaselinePermissionsResult)))
+                .isEqualTo(Set.of("profile:self:view"));
+
+        // SUPER_ADMIN permissions are closed over an independent expected set of seeded codes.
         MvcResult adminPermissionsResult = getJson("/api/me/permissions", adminToken)
                 .andExpect(status().isOk())
                 .andExpect(successContract())
                 .andReturn();
-        assertThat(toSet(data(adminPermissionsResult))).isEqualTo(seededPermissions);
+        assertThat(toSet(data(adminPermissionsResult))).isEqualTo(ALL_SEEDED_PERMISSIONS);
+
+        // The user selector masks contact PII at the response boundary.
+        MvcResult usersResult = getJson(
+                        "/api/system/users?keyword=" + URLEncoder.encode(
+                                ordinaryUsername,
+                                StandardCharsets.UTF_8),
+                        adminToken
+                )
+                .andExpect(status().isOk())
+                .andExpect(successContract())
+                .andReturn();
+        JsonNode listedUser = findChildByField(data(usersResult).path("records"), "username", ordinaryUsername);
+        assertThat(listedUser.path("email").asText()).isEqualTo("r***@example.com");
+        assertThat(listedUser.path("phone").asText()).isEqualTo("138****5678");
 
         // Security rejects anonymous and under-privileged callers with the exact unified errors.
         getJson("/api/system/roles", null)
@@ -319,6 +368,15 @@ class RbacAuthorizationIntegrationTests {
         for (JsonNode menu : menus) {
             if (menu.path("id").asText().equals(id)) {
                 return menu;
+            }
+        }
+        return com.fasterxml.jackson.databind.node.MissingNode.getInstance();
+    }
+
+    private static JsonNode findChildByField(JsonNode values, String fieldName, String expectedValue) {
+        for (JsonNode value : values) {
+            if (value.path(fieldName).asText().equals(expectedValue)) {
+                return value;
             }
         }
         return com.fasterxml.jackson.databind.node.MissingNode.getInstance();

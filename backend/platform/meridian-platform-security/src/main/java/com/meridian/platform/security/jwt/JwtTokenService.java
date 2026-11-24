@@ -1,12 +1,15 @@
 package com.meridian.platform.security.jwt;
 
 import com.meridian.platform.security.config.JwtProperties;
+import java.time.Duration;
 import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Map;
 import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
@@ -18,12 +21,15 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.MappedJwtClaimSetConverter;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.stereotype.Service;
 
 @Service
 public class JwtTokenService {
+    private static final long CLOCK_SKEW_SECONDS = 60;
+
     private final JwtProperties properties;
     private final NimbusJwtEncoder encoder;
     private final NimbusJwtDecoder decoder;
@@ -38,6 +44,7 @@ public class JwtTokenService {
         this.decoder = NimbusJwtDecoder.withSecretKey(key)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
+        this.decoder.setClaimSetConverter(meridianClaimSetConverter());
         this.decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 JwtValidators.createDefault(),
                 accessTokenValidator()
@@ -69,9 +76,42 @@ public class JwtTokenService {
         return decoder;
     }
 
+    private Converter<Map<String, Object>, Map<String, Object>> meridianClaimSetConverter() {
+        MappedJwtClaimSetConverter defaultConverter = MappedJwtClaimSetConverter.withDefaults(Map.of());
+        return claims -> {
+            Map<String, Object> convertedClaims = defaultConverter.convert(claims);
+            if (!claims.containsKey("iat")) {
+                convertedClaims.remove("iat");
+            }
+            return convertedClaims;
+        };
+    }
+
     private OAuth2TokenValidator<Jwt> accessTokenValidator() {
         return jwt -> {
             Collection<OAuth2Error> errors = new ArrayList<>();
+            Instant issuedAt = jwt.getIssuedAt();
+            Instant expiresAt = jwt.getExpiresAt();
+            if (issuedAt == null || expiresAt == null) {
+                errors.add(new OAuth2Error(
+                        "invalid_token",
+                        "Access token issued-at and expiry claims are required",
+                        "https://tools.ietf.org/html/rfc6750#section-3.1"
+                ));
+            } else if (!expiresAt.isAfter(issuedAt)) {
+                errors.add(new OAuth2Error(
+                        "invalid_token",
+                        "Access token expiry must be after its issued-at time",
+                        "https://tools.ietf.org/html/rfc6750#section-3.1"
+                ));
+            } else if (Duration.between(issuedAt, expiresAt)
+                    .compareTo(properties.accessTokenTtlSeconds().plusSeconds(CLOCK_SKEW_SECONDS)) > 0) {
+                errors.add(new OAuth2Error(
+                        "invalid_token",
+                        "Access token lifetime exceeds the configured maximum",
+                        "https://tools.ietf.org/html/rfc6750#section-3.1"
+                ));
+            }
             if (!properties.issuer().equals(jwt.getClaimAsString("iss"))) {
                 errors.add(new OAuth2Error(
                         "invalid_token",

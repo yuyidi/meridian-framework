@@ -87,12 +87,13 @@ public class SystemUserAdminService {
 
         boolean requestIncludesSuperAdmin = availableRoles.values().stream()
                 .anyMatch(role -> SUPER_ADMIN_ROLE_CODE.equals(role.getCode()));
+        boolean targetCurrentlyIsSuperAdmin = permissionService.isSuperAdmin(userId);
         boolean currentUserIsSuperAdmin = permissionService.isSuperAdmin(currentUserId);
 
-        if (requestIncludesSuperAdmin && !currentUserIsSuperAdmin) {
+        if ((requestIncludesSuperAdmin || targetCurrentlyIsSuperAdmin) && !currentUserIsSuperAdmin) {
             throw new BusinessException(
                     StandardErrorCode.COMMON_VALIDATION_ERROR,
-                    "Only a current SUPER_ADMIN may grant the SUPER_ADMIN role"
+                    "Only a current SUPER_ADMIN may grant or remove the SUPER_ADMIN role"
             );
         }
         if (Objects.equals(currentUserId, userId) && currentUserIsSuperAdmin && !requestIncludesSuperAdmin) {
@@ -194,12 +195,50 @@ public class SystemUserAdminService {
                 String.valueOf(user.getId()),
                 user.getUsername(),
                 user.getNickname(),
-                user.getEmail(),
-                user.getPhone(),
+                maskEmail(user.getEmail()),
+                maskPhone(user.getPhone()),
                 user.getOrgId() == null ? null : String.valueOf(user.getOrgId()),
                 user.getStatus(),
                 user.getCreatedAt()
         );
+    }
+
+    private String maskEmail(String email) {
+        if (email == null) {
+            return null;
+        }
+        int domainDelimiter = email.lastIndexOf('@');
+        if (domainDelimiter <= 0) {
+            return "***";
+        }
+        return email.charAt(0) + "***" + email.substring(domainDelimiter);
+    }
+
+    private String maskPhone(String phone) {
+        if (phone == null) {
+            return null;
+        }
+        long digitCount = phone.chars().filter(Character::isDigit).count();
+        if (digitCount < 8) {
+            return phone.charAt(0) + "*".repeat(Math.max(0, phone.length() - 1));
+        }
+
+        StringBuilder masked = new StringBuilder();
+        int digitPosition = 0;
+        int digitsToMask = (int) digitCount - 7;
+        for (int index = 0; index < phone.length(); index++) {
+            char character = phone.charAt(index);
+            if (!Character.isDigit(character)) {
+                continue;
+            }
+            if (digitPosition < 3 || digitPosition >= 3 + digitsToMask) {
+                masked.append(character);
+            } else {
+                masked.append('*');
+            }
+            digitPosition++;
+        }
+        return masked.toString();
     }
 
     private BusinessException invalidRole(Long roleId) {

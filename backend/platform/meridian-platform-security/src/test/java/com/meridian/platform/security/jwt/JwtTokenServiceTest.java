@@ -1,6 +1,11 @@
 package com.meridian.platform.security.jwt;
 
 import com.meridian.platform.security.config.JwtProperties;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import java.time.Duration;
 import java.time.Instant;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +17,7 @@ import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
@@ -77,6 +83,71 @@ class JwtTokenServiceTest {
                 .isInstanceOf(JwtValidationException.class);
     }
 
+    @Test
+    void decoderRejectsAccessTokenWithoutExpiresAt() {
+        JwtTokenService service = new JwtTokenService(properties());
+        Instant issuedAt = Instant.now();
+        String tokenWithoutExpiry = signedToken(
+                ISSUER, "access", issuedAt, null, issuedAt, true, false);
+
+        assertThatThrownBy(() -> service.parseAccessJwt(tokenWithoutExpiry))
+                .isInstanceOf(JwtValidationException.class);
+    }
+
+    @Test
+    void decoderRejectsAccessTokenWithoutIssuedAt() {
+        JwtTokenService service = new JwtTokenService(properties());
+        Instant issuedAt = Instant.now();
+        String tokenWithoutIssueTime = signedRawTokenWithoutIssuedAt(issuedAt.plusSeconds(120));
+
+        assertThatThrownBy(() -> service.parseAccessJwt(tokenWithoutIssueTime))
+                .isInstanceOf(JwtValidationException.class);
+    }
+
+    @Test
+    void decoderRejectsAccessTokenWithReversedTimestamps() {
+        JwtTokenService service = new JwtTokenService(properties());
+        Instant issuedAt = Instant.now().plusSeconds(30);
+        Instant expiresAt = issuedAt.minusSeconds(10);
+        String reversedToken = signedRawTokenWithTimes(issuedAt, expiresAt);
+
+        assertThatThrownBy(() -> service.parseAccessJwt(reversedToken))
+                .isInstanceOf(JwtException.class);
+    }
+
+    @Test
+    void decoderRejectsAccessTokenWithEqualTimestamps() {
+        JwtTokenService service = new JwtTokenService(properties());
+        Instant timestamp = Instant.now().plusSeconds(30);
+        String zeroLifetimeToken = signedRawTokenWithTimes(timestamp, timestamp);
+
+        assertThatThrownBy(() -> service.parseAccessJwt(zeroLifetimeToken))
+                .isInstanceOf(JwtException.class);
+    }
+
+    @Test
+    void decoderRejectsAccessTokenLongerThanConfiguredLifetimePlusClockSkew() {
+        JwtTokenService service = new JwtTokenService(properties());
+        Instant issuedAt = Instant.now();
+        Instant expiresAt = issuedAt.plusSeconds(181);
+        String excessiveLifetimeToken = signedToken(
+                ISSUER, "access", issuedAt, expiresAt, issuedAt, true, true);
+
+        assertThatThrownBy(() -> service.parseAccessJwt(excessiveLifetimeToken))
+                .isInstanceOf(JwtValidationException.class);
+    }
+
+    @Test
+    void decoderAcceptsAccessTokenAtConfiguredLifetimePlusClockSkew() {
+        JwtTokenService service = new JwtTokenService(properties());
+        Instant issuedAt = Instant.now();
+        Instant expiresAt = issuedAt.plusSeconds(180);
+        String maximumLifetimeToken = signedToken(
+                ISSUER, "access", issuedAt, expiresAt, issuedAt, true, true);
+
+        assertThat(service.parseAccessJwt(maximumLifetimeToken).getSubject()).isEqualTo("1");
+    }
+
     private JwtProperties properties() {
         return new JwtProperties(
                 SECRET,
@@ -94,15 +165,52 @@ class JwtTokenServiceTest {
         return signedToken(ISSUER, tokenUse);
     }
 
+    private String signedRawTokenWithoutIssuedAt(Instant expiresAt) {
+        try {
+            JWTClaimsSet claims = new JWTClaimsSet.Builder()
+                    .issuer(ISSUER)
+                    .subject("1")
+                    .jwtID(UUID.randomUUID().toString())
+                    .expirationTime(java.util.Date.from(expiresAt))
+                    .notBeforeTime(java.util.Date.from(Instant.now()))
+                    .claim("username", "admin")
+                    .claim("token_use", "access")
+                    .build();
+            SignedJWT signedJwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
+            signedJwt.sign(new MACSigner(SECRET.getBytes(StandardCharsets.UTF_8)));
+            return signedJwt.serialize();
+        } catch (Exception exception) {
+            throw new AssertionError("Could not sign JWT without issued-at", exception);
+        }
+    }
+
+    private String signedRawTokenWithTimes(Instant issuedAt, Instant expiresAt) {
+        try {
+            JWTClaimsSet claims = new JWTClaimsSet.Builder()
+                    .issuer(ISSUER)
+                    .subject("1")
+                    .jwtID(UUID.randomUUID().toString())
+                    .issueTime(java.util.Date.from(issuedAt))
+                    .expirationTime(java.util.Date.from(expiresAt))
+                    .notBeforeTime(java.util.Date.from(Instant.now()))
+                    .claim("username", "admin")
+                    .claim("token_use", "access")
+                    .build();
+            SignedJWT signedJwt = new SignedJWT(
+                    new JWSHeader(JWSAlgorithm.HS256),
+                    claims
+            );
+            signedJwt.sign(new MACSigner(SECRET.getBytes(StandardCharsets.UTF_8)));
+            return signedJwt.serialize();
+        } catch (Exception exception) {
+            throw new AssertionError("Could not sign invalid-lifetime JWT", exception);
+        }
+    }
+
     private String signedToken(String issuer, String tokenUse) {
         Instant issuedAt = Instant.now();
-        return signedTokenWithTimes(
-                issuer,
-                tokenUse,
-                issuedAt,
-                issuedAt.plusSeconds(120),
-                issuedAt
-        );
+        return signedToken(
+                issuer, tokenUse, issuedAt, issuedAt.plusSeconds(120), issuedAt, true, true);
     }
 
     private String signedTokenWithTimes(
@@ -112,19 +220,34 @@ class JwtTokenServiceTest {
             Instant expiresAt,
             Instant notBefore
     ) {
+        return signedToken(issuer, tokenUse, issuedAt, expiresAt, notBefore, true, true);
+    }
+
+    private String signedToken(
+            String issuer,
+            String tokenUse,
+            Instant issuedAt,
+            Instant expiresAt,
+            Instant notBefore,
+            boolean includeIssuedAt,
+            boolean includeExpiresAt
+    ) {
         SecretKeySpec key = new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
         NimbusJwtEncoder encoder = NimbusJwtEncoder.withSecretKey(key).build();
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
                 .issuer(issuer)
                 .subject("1")
-                .id(UUID.randomUUID().toString())
-                .issuedAt(issuedAt)
-                .expiresAt(expiresAt)
-                .notBefore(notBefore)
+                .id(UUID.randomUUID().toString());
+        if (includeIssuedAt) {
+            claims.issuedAt(issuedAt);
+        }
+        if (includeExpiresAt) {
+            claims.expiresAt(expiresAt);
+        }
+        claims.notBefore(notBefore)
                 .claim("username", "admin")
-                .claim("token_use", tokenUse)
-                .build();
+                .claim("token_use", tokenUse);
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-        return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        return encoder.encode(JwtEncoderParameters.from(header, claims.build())).getTokenValue();
     }
 }
