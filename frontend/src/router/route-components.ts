@@ -5,6 +5,9 @@ import UserManagementPage from '@/modules/system/UserManagementPage.vue';
 import RoleManagementPage from '@/modules/system/RoleManagementPage.vue';
 import MenuManagementPage from '@/modules/system/MenuManagementPage.vue';
 import OrganizationManagementPage from '@/modules/system/OrganizationManagementPage.vue';
+import ConfigPage from '@/modules/system/ConfigPage.vue';
+import LoginLogPage from '@/modules/system/LoginLogPage.vue';
+import OperationLogPage from '@/modules/system/OperationLogPage.vue';
 
 export const authorizationComponentMap = new Map<string, Component>([
   ['dashboard/workbench', markRaw(WorkbenchPage)],
@@ -13,6 +16,9 @@ export const authorizationComponentMap = new Map<string, Component>([
   ['system/roles/index', markRaw(RoleManagementPage)],
   ['system/menus/index', markRaw(MenuManagementPage)],
   ['system/orgs/index', markRaw(OrganizationManagementPage)],
+  ['system/configs/index', markRaw(ConfigPage)],
+  ['system/login-logs/index', markRaw(LoginLogPage)],
+  ['system/operation-logs/index', markRaw(OperationLogPage)],
 ]);
 
 export function resolveAuthorizationComponent(componentKey: string | null): Component {
@@ -30,4 +36,7 @@ export const knownAuthorizationRoutePaths = new Set<string>([
   '/system/roles',
   '/system/menus',
   '/system/orgs',
+  '/system/configs',
+  '/system/login-logs',
+  '/system/operation-logs',
 ]);
