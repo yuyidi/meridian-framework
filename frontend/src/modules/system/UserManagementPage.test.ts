@@ -278,6 +278,17 @@ describe('UserManagementPage', () => {
     expect(assignUserRoles).toHaveBeenCalledWith('10', ['1', '2']);
   });
 
+
+  it('opens the status confirmation dialog when the status action is clicked', async () => {
+    const wrapper = await mountLoadedPage();
+
+    await wrapper.find('[data-testid="status-user-10"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.findComponent(ConfirmDialogStub).props('open')).toBe(true);
+    expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(true);
+  });
+
   it('confirms before changing user status', async () => {
     const wrapper = await mountLoadedPage();
     vi.mocked(changeUserStatus).mockResolvedValue();
