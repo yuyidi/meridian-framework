@@ -1,12 +1,13 @@
 package com.meridian.modules.system.dto;
 
 import java.time.LocalDateTime;
+import org.springframework.format.annotation.DateTimeFormat;
 
 public record LoginLogPageRequest(
         String keyword,
         String result,
-        LocalDateTime startTime,
-        LocalDateTime endTime,
+        @DateTimeFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss") LocalDateTime startTime,
+        @DateTimeFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss") LocalDateTime endTime,
         Long page,
         Long size
 ) {
