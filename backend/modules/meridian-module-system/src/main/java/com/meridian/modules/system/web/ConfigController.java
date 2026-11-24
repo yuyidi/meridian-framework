@@ -1,0 +1,37 @@
+package com.meridian.modules.system.web;
+
+import com.meridian.modules.system.dto.ConfigResponse;
+import com.meridian.modules.system.dto.ConfigUpdateRequest;
+import com.meridian.modules.system.service.SystemConfigService;
+import com.meridian.platform.core.result.Result;
+import com.meridian.platform.security.permission.RequirePermission;
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/system")
+public class ConfigController {
+    private final SystemConfigService configService;
+
+    public ConfigController(SystemConfigService configService) {
+        this.configService = configService;
+    }
+
+    @GetMapping("/configs")
+    @RequirePermission("system:config:list")
+    public Result<List<ConfigResponse>> list() {
+        return Result.success(configService.listConfigs());
+    }
+
+    @PutMapping("/configs")
+    @RequirePermission("system:config:update")
+    public Result<Void> update(@Valid @RequestBody ConfigUpdateRequest request) {
+        configService.updateConfigs(request);
+        return Result.success();
+    }
+}
