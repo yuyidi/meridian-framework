@@ -14,6 +14,10 @@
   --color-danger-hover: var(--color-danger-hover);
   --color-success: var(--color-success);
   --color-success-subtle: var(--color-success-subtle);
+  --color-warning: var(--color-warning);
+  --color-warning-subtle: var(--color-warning-subtle);
+  --color-info: var(--color-info);
+  --color-info-subtle: var(--color-info-subtle);
 }
 
 body {
