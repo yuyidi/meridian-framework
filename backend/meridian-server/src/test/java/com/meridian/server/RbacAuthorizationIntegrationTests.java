@@ -77,7 +77,15 @@ class RbacAuthorizationIntegrationTests {
             "system:config:list",
             "system:config:update",
             "system:login-log:list",
-            "system:operation-log:list"
+            "system:operation-log:list",
+            "system:dict:list",
+            "system:dict:create",
+            "system:dict:update",
+            "system:dict:delete",
+            "system:dict-item:list",
+            "system:dict-item:create",
+            "system:dict-item:update",
+            "system:dict-item:delete"
     );
 
     @Container
@@ -158,8 +166,10 @@ class RbacAuthorizationIntegrationTests {
         assertThat(childIds(findMenu(adminMenus, "1").path("children"))).isEmpty();
         assertThat(childIds(findMenu(adminMenus, "2").path("children"))).containsExactly("3", "4", "5");
         assertThat(childIds(findMenu(adminMenus, "100").path("children")))
-                .containsExactly("101", "102", "103", "104", "115", "116", "117");
+                .containsExactly("101", "102", "103", "104", "115", "116", "117", "118");
         assertThat(childIds(findMenu(adminMenus, "115").path("children"))).containsExactly("150");
+        assertThat(childIds(findMenu(adminMenus, "118").path("children")))
+                .containsExactly("151", "152", "153", "154", "155", "156", "157");
         assertThat(childIds(findMenu(adminMenus, "101").path("children"))).containsExactly("110", "111", "112", "113", "114");
         assertThat(childIds(findMenu(adminMenus, "102").path("children"))).containsExactly("120", "121", "122", "123");
         assertThat(childIds(findMenu(adminMenus, "103").path("children"))).containsExactly("130", "131", "132");
@@ -170,6 +180,7 @@ class RbacAuthorizationIntegrationTests {
         assertThat(findMenu(adminMenus, "115").path("routePath").asText()).isEqualTo("/system/configs");
         assertThat(findMenu(adminMenus, "116").path("routePath").asText()).isEqualTo("/system/login-logs");
         assertThat(findMenu(adminMenus, "117").path("routePath").asText()).isEqualTo("/system/operation-logs");
+        assertThat(findMenu(adminMenus, "118").path("routePath").asText()).isEqualTo("/system/dicts");
 
         // The built-in USER role is view-only for profile data in Milestone 3.
         MvcResult ordinaryBaselinePermissionsResult = getJson("/api/me/permissions", ordinaryToken)
