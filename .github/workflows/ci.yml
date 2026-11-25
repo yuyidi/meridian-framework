@@ -31,6 +31,9 @@ jobs:
       - name: Install
         working-directory: frontend
         run: pnpm install --frozen-lockfile
+      - name: Lint
+        working-directory: frontend
+        run: pnpm lint
       - name: Test
         working-directory: frontend
         run: pnpm test
@@ -40,3 +43,14 @@ jobs:
       - name: Build
         working-directory: frontend
         run: pnpm build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose
+        run: docker compose config --quiet
+      - name: Build backend image
+        run: docker build -t meridian-backend ./backend
+      - name: Build frontend image
+        run: docker build -t meridian-frontend ./frontend
