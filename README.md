@@ -87,6 +87,10 @@ See [docs/profile-and-logs.md](docs/profile-and-logs.md) for system configuratio
 
 See [docs/workbench-design-system.md](docs/workbench-design-system.md) for design tokens, AppShell, page headers, toolbars, tables, pagination, state messages, drawers, dialogs, and toast feedback.
 
+## Deployment
+
+See [docs/deployment.md](docs/deployment.md) for production images, environment variables, Nginx, database migrations, and security requirements.
+
 ## 配置与迁移
 
 - 基础 `application.yml` 不包含本地数据库凭据，并默认关闭 Flyway。
