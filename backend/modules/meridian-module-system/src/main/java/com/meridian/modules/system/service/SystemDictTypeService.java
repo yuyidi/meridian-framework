@@ -1,0 +1,164 @@
+package com.meridian.modules.system.service;
+
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.meridian.modules.system.dto.DictTypeCreateRequest;
+import com.meridian.modules.system.dto.DictTypePageRequest;
+import com.meridian.modules.system.dto.DictTypeResponse;
+import com.meridian.modules.system.dto.DictTypeUpdateRequest;
+import com.meridian.modules.system.entity.SysDictTypeEntity;
+import com.meridian.modules.system.mapper.SysDictTypeMapper;
+import com.meridian.platform.core.error.StandardErrorCode;
+import com.meridian.platform.core.exception.BusinessException;
+import com.meridian.platform.core.result.PageResult;
+import com.meridian.platform.security.user.MeridianAuthenticationToken;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Objects;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+public class SystemDictTypeService {
+    private final SysDictTypeMapper dictTypeMapper;
+    private final TransactionTemplate transactionTemplate;
+
+    public SystemDictTypeService(
+            SysDictTypeMapper dictTypeMapper,
+            TransactionTemplate transactionTemplate
+    ) {
+        this.dictTypeMapper = dictTypeMapper;
+        this.transactionTemplate = transactionTemplate;
+    }
+
+    public PageResult<DictTypeResponse> pageDictTypes(DictTypePageRequest request) {
+        Page<SysDictTypeEntity> page = new Page<>(
+                request.normalizedPage(),
+                request.normalizedSize()
+        );
+        IPage<SysDictTypeEntity> result = dictTypeMapper.selectDictTypes(
+                page,
+                normalizeKeyword(request.keyword()),
+                request.status()
+        );
+        List<DictTypeResponse> responses = result.getRecords().stream()
+                .map(this::toResponse)
+                .toList();
+        return PageResult.of(
+                responses,
+                result.getTotal(),
+                (int) result.getCurrent(),
+                (int) result.getSize()
+        );
+    }
+
+    public DictTypeResponse createDictType(DictTypeCreateRequest request) {
+        if (dictTypeMapper.countDuplicateCode(request.code(), null) > 0) {
+            throw duplicateCode(request.code());
+        }
+        Long currentUserId = currentUserId();
+
+        LocalDateTime now = LocalDateTime.now();
+        SysDictTypeEntity dictType = new SysDictTypeEntity();
+        dictType.setCode(request.code());
+        dictType.setName(request.name());
+        dictType.setStatus(request.status());
+        dictType.setRemark(request.remark());
+        dictType.setCreatedBy(currentUserId);
+        dictType.setCreatedAt(now);
+        dictType.setUpdatedBy(currentUserId);
+        dictType.setUpdatedAt(now);
+        dictType.setDeleted(0);
+        dictType.setDeleteToken(0L);
+
+        transactionTemplate.executeWithoutResult(status -> dictTypeMapper.insert(dictType));
+        return toResponse(dictType);
+    }
+
+    public DictTypeResponse updateDictType(Long id, DictTypeUpdateRequest request) {
+        Long currentUserId = currentUserId();
+        SysDictTypeEntity dictType = requireExistingDictType(id);
+        if (dictTypeMapper.countDuplicateCode(request.code(), id) > 0) {
+            throw duplicateCode(request.code());
+        }
+
+        dictType.setCode(request.code());
+        dictType.setName(request.name());
+        dictType.setStatus(request.status());
+        dictType.setRemark(request.remark());
+        dictType.setUpdatedBy(currentUserId);
+        dictType.setUpdatedAt(LocalDateTime.now());
+        dictTypeMapper.updateById(dictType);
+        return toResponse(dictType);
+    }
+
+    public void deleteDictType(Long id) {
+        Long currentUserId = currentUserId();
+        requireExistingDictType(id);
+        LocalDateTime deletedAt = LocalDateTime.now();
+        transactionTemplate.executeWithoutResult(status -> {
+            dictTypeMapper.logicalDeleteItemsByTypeId(id, currentUserId, deletedAt);
+            int deletedTypes = dictTypeMapper.logicalDeleteById(id, currentUserId, deletedAt);
+            if (deletedTypes == 0) {
+                throw notFound(id);
+            }
+        });
+    }
+
+    private DictTypeResponse toResponse(SysDictTypeEntity dictType) {
+        return new DictTypeResponse(
+                String.valueOf(dictType.getId()),
+                dictType.getCode(),
+                dictType.getName(),
+                dictType.getStatus(),
+                dictType.getRemark(),
+                dictType.getItemCount() == null ? 0L : dictType.getItemCount(),
+                dictType.getCreatedAt()
+        );
+    }
+
+    private SysDictTypeEntity requireExistingDictType(Long id) {
+        SysDictTypeEntity dictType = dictTypeMapper.selectById(id);
+        if (dictType == null || !Objects.equals(dictType.getDeleted(), 0)) {
+            throw notFound(id);
+        }
+        return dictType;
+    }
+
+    private String normalizeKeyword(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return null;
+        }
+        return keyword.trim();
+    }
+
+    private Long currentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (!(authentication instanceof MeridianAuthenticationToken token)
+                || !authentication.isAuthenticated()) {
+            throw new BusinessException(
+                    StandardErrorCode.AUTH_UNAUTHORIZED,
+                    "Authentication required",
+                    401
+            );
+        }
+        return token.getPrincipal().userId();
+    }
+
+    private BusinessException duplicateCode(String code) {
+        return new BusinessException(
+                StandardErrorCode.COMMON_VALIDATION_ERROR,
+                "Dictionary code already exists: " + code
+        );
+    }
+
+    private BusinessException notFound(Long id) {
+        return new BusinessException(
+                StandardErrorCode.COMMON_NOT_FOUND,
+                "Dictionary type does not exist: " + id,
+                404
+        );
+    }
+}

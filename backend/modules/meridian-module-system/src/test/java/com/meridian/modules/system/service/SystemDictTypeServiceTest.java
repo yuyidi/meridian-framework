@@ -1,0 +1,451 @@
+package com.meridian.modules.system.service;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.meridian.modules.system.annotation.OperationLog;
+import com.meridian.modules.system.dto.DictTypeCreateRequest;
+import com.meridian.modules.system.dto.DictTypePageRequest;
+import com.meridian.modules.system.dto.DictTypeResponse;
+import com.meridian.modules.system.dto.DictTypeUpdateRequest;
+import com.meridian.modules.system.entity.SysDictTypeEntity;
+import com.meridian.modules.system.mapper.SysDictTypeMapper;
+import com.meridian.modules.system.web.DictTypeController;
+import com.meridian.platform.core.error.StandardErrorCode;
+import com.meridian.platform.core.exception.BusinessException;
+import com.meridian.platform.core.result.PageResult;
+import com.meridian.platform.core.result.Result;
+import com.meridian.platform.security.permission.RequirePermission;
+import com.meridian.platform.security.user.CurrentPrincipal;
+import com.meridian.platform.security.user.MeridianAuthenticationToken;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.mockito.Mockito;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNotNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class SystemDictTypeServiceTest {
+    private static final Long CURRENT_USER_ID = 50L;
+    private static final Long TYPE_ID = 60L;
+    private static final LocalDateTime CREATED_AT = LocalDateTime.of(2026, 11, 25, 10, 0);
+
+    private SysDictTypeMapper dictTypeMapper;
+    private PlatformTransactionManager transactionManager;
+    private TransactionTemplate transactionTemplate;
+    private SystemDictTypeService service;
+
+    @BeforeEach
+    void setUp() {
+        dictTypeMapper = Mockito.mock(SysDictTypeMapper.class);
+        transactionManager = Mockito.mock(PlatformTransactionManager.class);
+        transactionTemplate = new TransactionTemplate(transactionManager);
+        service = new SystemDictTypeService(dictTypeMapper, transactionTemplate);
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void pageMapsIdsDatesAndItemCount() {
+        SysDictTypeEntity entity = dictType(TYPE_ID, "gender", "Gender", 1);
+        entity.setRemark("Global gender dictionary");
+        entity.setItemCount(3L);
+        Page<SysDictTypeEntity> mapperPage = page(List.of(entity), 11L, 3L, 2L);
+        when(dictTypeMapper.selectDictTypes(any(), eq("gender"), eq(1))).thenReturn(mapperPage);
+
+        PageResult<DictTypeResponse> result = service.pageDictTypes(
+                new DictTypePageRequest("gender", 1, 3L, 2L));
+
+        assertThat(result.getPage()).isEqualTo(3);
+        assertThat(result.getSize()).isEqualTo(2);
+        assertThat(result.getTotal()).isEqualTo(11);
+        assertThat(result.getRecords()).singleElement().isEqualTo(new DictTypeResponse(
+                "60",
+                "gender",
+                "Gender",
+                1,
+                "Global gender dictionary",
+                3L,
+                CREATED_AT
+        ));
+    }
+
+    @Test
+    void pageFiltersKeywordAgainstCodeOrNameAndOrdersByIdDescending() throws Exception {
+        Page<SysDictTypeEntity> mapperPage = page(List.of(), 0L, 1L, 20L);
+        when(dictTypeMapper.selectDictTypes(any(), eq("gender"), eq(null))).thenReturn(mapperPage);
+
+        service.pageDictTypes(new DictTypePageRequest("  gender  ", null, 1L, 20L));
+
+        verify(dictTypeMapper).selectDictTypes(
+                argThat(page -> page.getCurrent() == 1 && page.getSize() == 20),
+                eq("gender"),
+                eq(null)
+        );
+        String sql = String.join(
+                "\n",
+                SysDictTypeMapper.class
+                        .getMethod("selectDictTypes", Page.class, String.class, Integer.class)
+                        .getAnnotation(org.apache.ibatis.annotations.Select.class)
+                        .value()
+        );
+        assertThat(sql)
+                .contains("t.deleted = 0")
+                .contains("t.code LIKE")
+                .contains("t.name LIKE")
+                .contains("ORDER BY t.id DESC");
+    }
+
+    @Test
+    void createStoresCodeNameStatusAndAuditFields() {
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.countDuplicateCode("gender", null)).thenReturn(0L);
+        when(transactionManager.getTransaction(any())).thenReturn(Mockito.mock(TransactionStatus.class));
+        doAnswer(invocation -> {
+            SysDictTypeEntity saved = invocation.getArgument(0);
+            saved.setId(99L);
+            return 1;
+        }).when(dictTypeMapper).insert(any(SysDictTypeEntity.class));
+
+        DictTypeResponse response = service.createDictType(new DictTypeCreateRequest(
+                "gender", "Gender", 1, "Global gender dictionary"));
+
+        assertThat(response.id()).isEqualTo("99");
+        assertThat(response.code()).isEqualTo("gender");
+        assertThat(response.name()).isEqualTo("Gender");
+        assertThat(response.status()).isEqualTo(1);
+        assertThat(response.remark()).isEqualTo("Global gender dictionary");
+        assertThat(response.itemCount()).isZero();
+        assertThat(response.createdAt()).isNotNull();
+        ArgumentCaptor<SysDictTypeEntity> captor = ArgumentCaptor.forClass(SysDictTypeEntity.class);
+        verify(dictTypeMapper).insert(captor.capture());
+        SysDictTypeEntity saved = captor.getValue();
+        assertThat(saved.getCode()).isEqualTo("gender");
+        assertThat(saved.getName()).isEqualTo("Gender");
+        assertThat(saved.getStatus()).isEqualTo(1);
+        assertThat(saved.getRemark()).isEqualTo("Global gender dictionary");
+        assertThat(saved.getCreatedBy()).isEqualTo(CURRENT_USER_ID);
+        assertThat(saved.getUpdatedBy()).isEqualTo(CURRENT_USER_ID);
+        assertThat(saved.getCreatedAt()).isNotNull();
+        assertThat(saved.getUpdatedAt()).isNotNull();
+        assertThat(saved.getDeleted()).isZero();
+        assertThat(saved.getDeleteToken()).isZero();
+    }
+
+    @Test
+    void updateChangesMutableFieldsAndAuditWithoutChangingIdentity() {
+        currentUser(CURRENT_USER_ID);
+        SysDictTypeEntity existing = dictType(TYPE_ID, "gender", "Gender", 1);
+        existing.setCreatedBy(40L);
+        existing.setCreatedAt(CREATED_AT);
+        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(existing);
+        when(dictTypeMapper.countDuplicateCode("locale", TYPE_ID)).thenReturn(0L);
+        when(dictTypeMapper.updateById(any(SysDictTypeEntity.class))).thenReturn(1);
+
+        DictTypeResponse response = service.updateDictType(TYPE_ID, new DictTypeUpdateRequest(
+                "locale", "Locale", 0, "Updated dictionary"));
+
+        assertThat(response).isEqualTo(new DictTypeResponse(
+                "60",
+                "locale",
+                "Locale",
+                0,
+                "Updated dictionary",
+                0L,
+                CREATED_AT
+        ));
+        ArgumentCaptor<SysDictTypeEntity> captor = ArgumentCaptor.forClass(SysDictTypeEntity.class);
+        verify(dictTypeMapper).updateById(captor.capture());
+        SysDictTypeEntity updated = captor.getValue();
+        assertThat(updated.getId()).isEqualTo(TYPE_ID);
+        assertThat(updated.getCode()).isEqualTo("locale");
+        assertThat(updated.getName()).isEqualTo("Locale");
+        assertThat(updated.getStatus()).isZero();
+        assertThat(updated.getRemark()).isEqualTo("Updated dictionary");
+        assertThat(updated.getUpdatedBy()).isEqualTo(CURRENT_USER_ID);
+        assertThat(updated.getUpdatedAt()).isNotNull();
+        assertThat(updated.getDeleted()).isZero();
+    }
+
+    @Test
+    void createRejectsDuplicateLiveCode() {
+        when(dictTypeMapper.countDuplicateCode("gender", null)).thenReturn(1L);
+
+        assertThatThrownBy(() -> service.createDictType(
+                new DictTypeCreateRequest("gender", "Gender", 1, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002");
+                });
+
+        verify(dictTypeMapper, never()).insert(any(SysDictTypeEntity.class));
+    }
+
+    @Test
+    void updateRejectsDuplicateLiveCode() {
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(dictType(TYPE_ID, "gender", "Gender", 1));
+        when(dictTypeMapper.countDuplicateCode("locale", TYPE_ID)).thenReturn(1L);
+
+        assertThatThrownBy(() -> service.updateDictType(TYPE_ID, new DictTypeUpdateRequest(
+                "locale", "Locale", 1, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002"));
+
+        verify(dictTypeMapper, never()).updateById(any(SysDictTypeEntity.class));
+    }
+
+    @Test
+    void updateRejectsMissingActiveType() {
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.selectById(404L)).thenReturn(null);
+
+        assertThatThrownBy(() -> service.updateDictType(404L, new DictTypeUpdateRequest(
+                "gender", "Gender", 1, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_NOT_FOUND);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                });
+
+        verify(dictTypeMapper, never()).updateById(any(SysDictTypeEntity.class));
+    }
+
+    @Test
+    void deleteLogicallyDeletesTypeAndCascadesToItemsInOneTransaction() throws Exception {
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(dictType(TYPE_ID, "gender", "Gender", 1));
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+        when(dictTypeMapper.logicalDeleteItemsByTypeId(eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull()))
+                .thenReturn(2);
+        when(dictTypeMapper.logicalDeleteById(eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull()))
+                .thenReturn(1);
+
+        service.deleteDictType(TYPE_ID);
+
+        InOrder ordered = inOrder(transactionManager, dictTypeMapper);
+        ordered.verify(transactionManager).getTransaction(any());
+        ordered.verify(dictTypeMapper).logicalDeleteItemsByTypeId(
+                eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull());
+        ordered.verify(dictTypeMapper).logicalDeleteById(
+                eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull());
+        ordered.verify(transactionManager).commit(transaction);
+
+        String itemSql = String.join(
+                "\n",
+                SysDictTypeMapper.class
+                        .getMethod(
+                                "logicalDeleteItemsByTypeId",
+                                Long.class,
+                                Long.class,
+                                LocalDateTime.class
+                        )
+                        .getAnnotation(org.apache.ibatis.annotations.Update.class)
+                        .value()
+        );
+        String typeSql = String.join(
+                "\n",
+                SysDictTypeMapper.class
+                        .getMethod(
+                                "logicalDeleteById",
+                                Long.class,
+                                Long.class,
+                                LocalDateTime.class
+                        )
+                        .getAnnotation(org.apache.ibatis.annotations.Update.class)
+                        .value()
+        );
+        assertThat(itemSql)
+                .contains("deleted = 1")
+                .contains("delete_token = #{typeId}")
+                .contains("type_id = #{typeId}")
+                .contains("deleted = 0");
+        assertThat(typeSql)
+                .contains("deleted = 1")
+                .contains("delete_token = #{id}")
+                .contains("id = #{id}")
+                .contains("deleted = 0");
+    }
+
+    @Test
+    void deleteRejectsMissingActiveTypeWithoutLogicalDeletes() {
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.selectById(404L)).thenReturn(null);
+
+        assertThatThrownBy(() -> service.deleteDictType(404L))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404"));
+
+        verify(dictTypeMapper, never()).logicalDeleteById(anyLong(), anyLong(), any());
+        verify(dictTypeMapper, never()).logicalDeleteItemsByTypeId(anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void pageSizeIsCappedAt200() {
+        Page<SysDictTypeEntity> mapperPage = page(List.of(), 501L, 1L, 200L);
+        when(dictTypeMapper.selectDictTypes(any(), eq(null), eq(null))).thenReturn(mapperPage);
+
+        PageResult<DictTypeResponse> result = service.pageDictTypes(
+                new DictTypePageRequest(null, null, 1L, 500L));
+
+        assertThat(result.getSize()).isEqualTo(200);
+        verify(dictTypeMapper).selectDictTypes(
+                argThat(page -> page.getSize() == 200), eq(null), eq(null));
+    }
+
+    @Test
+    void pageRequestNormalizesInvalidPagination() {
+        assertThat(new DictTypePageRequest(null, null, null, null).normalizedPage()).isEqualTo(1L);
+        assertThat(new DictTypePageRequest(null, null, null, null).normalizedSize()).isEqualTo(20L);
+        assertThat(new DictTypePageRequest("gender", 1, 0L, 0L).normalizedPage()).isEqualTo(1L);
+        assertThat(new DictTypePageRequest("gender", 1, 0L, 0L).normalizedSize()).isEqualTo(20L);
+        assertThat(new DictTypePageRequest("gender", 1, 999L, 999L).normalizedSize()).isEqualTo(200L);
+    }
+
+    @Test
+    void requestsValidateCodeNameAndStatus() throws Exception {
+        Field createCode = DictTypeCreateRequest.class.getDeclaredField("code");
+        Pattern createCodePattern = createCode.getAnnotation(Pattern.class);
+        assertThat(createCodePattern).isNotNull();
+        assertThat(createCodePattern.regexp()).isEqualTo("^[a-z][a-z0-9-]{1,63}$");
+        assertThat(createCode.getAnnotation(NotBlank.class)).isNotNull();
+        assertThat(DictTypeCreateRequest.class.getDeclaredField("name")
+                .getAnnotation(NotBlank.class)).isNotNull();
+        Field createStatus = DictTypeCreateRequest.class.getDeclaredField("status");
+        assertThat(createStatus.getAnnotation(NotNull.class)).isNotNull();
+        assertThat(createStatus.getAnnotation(Min.class).value()).isZero();
+        assertThat(createStatus.getAnnotation(Max.class).value()).isEqualTo(1);
+
+        Field updateCode = DictTypeUpdateRequest.class.getDeclaredField("code");
+        Pattern updateCodePattern = updateCode.getAnnotation(Pattern.class);
+        assertThat(updateCodePattern.regexp()).isEqualTo("^[a-z][a-z0-9-]{1,63}$");
+        assertThat(updateCode.getAnnotation(NotBlank.class)).isNotNull();
+        assertThat(DictTypeUpdateRequest.class.getDeclaredField("name")
+                .getAnnotation(NotBlank.class)).isNotNull();
+        Field updateStatus = DictTypeUpdateRequest.class.getDeclaredField("status");
+        assertThat(updateStatus.getAnnotation(NotNull.class)).isNotNull();
+        assertThat(updateStatus.getAnnotation(Min.class).value()).isZero();
+        assertThat(updateStatus.getAnnotation(Max.class).value()).isEqualTo(1);
+    }
+
+    @Test
+    void controllerExposesBoundRoutesPermissionsOperationLogsAndNumericSuccess() throws Exception {
+        DictTypeController controller = new DictTypeController(service);
+        Page<SysDictTypeEntity> mapperPage = page(List.of(), 0L, 1L, 20L);
+        when(dictTypeMapper.selectDictTypes(any(), eq(null), eq(null))).thenReturn(mapperPage);
+
+        Result<PageResult<DictTypeResponse>> result = controller.page(
+                new DictTypePageRequest(null, null, 1L, 20L));
+
+        assertThat(result.getCode()).isEqualTo(0);
+        assertThat(result.getData().getTotal()).isZero();
+        assertThat(controller.getClass().getAnnotation(RestController.class)).isNotNull();
+        assertThat(controller.getClass().getAnnotation(RequestMapping.class).value())
+                .containsExactly("/api/system");
+
+        Method page = DictTypeController.class.getMethod("page", DictTypePageRequest.class);
+        assertThat(page.getAnnotation(GetMapping.class).value()).containsExactly("/dicts");
+        assertThat(page.getAnnotation(RequirePermission.class).value()).isEqualTo("system:dict:list");
+        assertThat(page.getAnnotation(OperationLog.class)).isNull();
+
+        Method create = DictTypeController.class.getMethod("create", DictTypeCreateRequest.class);
+        assertThat(create.getAnnotation(PostMapping.class).value()).containsExactly("/dicts");
+        assertThat(create.getAnnotation(RequirePermission.class).value()).isEqualTo("system:dict:create");
+        assertOperationLog(create, "创建字典");
+        assertValidatedRequestBody(create);
+
+        Method update = DictTypeController.class.getMethod(
+                "update", Long.class, DictTypeUpdateRequest.class);
+        assertThat(update.getAnnotation(PutMapping.class).value()).containsExactly("/dicts/{id}");
+        assertThat(update.getAnnotation(RequirePermission.class).value()).isEqualTo("system:dict:update");
+        assertOperationLog(update, "更新字典");
+        assertThat(update.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
+        assertValidatedRequestBody(update);
+
+        Method delete = DictTypeController.class.getMethod("delete", Long.class);
+        assertThat(delete.getAnnotation(DeleteMapping.class).value()).containsExactly("/dicts/{id}");
+        assertThat(delete.getAnnotation(RequirePermission.class).value()).isEqualTo("system:dict:delete");
+        assertOperationLog(delete, "删除字典");
+        assertThat(delete.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
+    }
+
+    private void assertOperationLog(Method method, String action) {
+        OperationLog operationLog = method.getAnnotation(OperationLog.class);
+        assertThat(operationLog).isNotNull();
+        assertThat(operationLog.module()).isEqualTo("字典管理");
+        assertThat(operationLog.action()).isEqualTo(action);
+    }
+
+    private void assertValidatedRequestBody(Method method) {
+        jakarta.validation.Valid valid = method.getParameters()[method.getParameterCount() - 1]
+                .getAnnotation(jakarta.validation.Valid.class);
+        assertThat(valid).isNotNull();
+        assertThat(method.getParameters()[method.getParameterCount() - 1]
+                .getAnnotation(RequestBody.class)).isNotNull();
+    }
+
+    private Page<SysDictTypeEntity> page(
+            List<SysDictTypeEntity> records,
+            long total,
+            long current,
+            long size
+    ) {
+        Page<SysDictTypeEntity> page = new Page<>(current, size);
+        page.setRecords(records);
+        page.setTotal(total);
+        return page;
+    }
+
+    private SysDictTypeEntity dictType(Long id, String code, String name, Integer status) {
+        SysDictTypeEntity entity = new SysDictTypeEntity();
+        entity.setId(id);
+        entity.setCode(code);
+        entity.setName(name);
+        entity.setStatus(status);
+        entity.setDeleted(0);
+        entity.setDeleteToken(0L);
+        entity.setCreatedAt(CREATED_AT);
+        return entity;
+    }
+
+    private void currentUser(Long userId) {
+        SecurityContextHolder.getContext().setAuthentication(new MeridianAuthenticationToken(
+                new CurrentPrincipal(userId, "admin"), List.of()));
+    }
+}
