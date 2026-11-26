@@ -184,6 +184,77 @@ export interface ConfigUpdateItem {
   configValue: string;
 }
 
+export interface DictTypePageRequest {
+  page: number;
+  size: number;
+  keyword?: string;
+  status?: number;
+}
+
+export interface DictTypeResponse {
+  id: string;
+  code: string;
+  name: string;
+  status: number;
+  remark: string | null;
+  itemCount: number;
+  createdAt: string;
+}
+
+export interface DictTypeCreateRequest {
+  code: string;
+  name: string;
+  status: number;
+  remark: string | null;
+}
+
+export interface DictTypeUpdateRequest {
+  code: string;
+  name: string;
+  status: number;
+  remark: string | null;
+}
+
+export interface DictItemPageRequest {
+  page: number;
+  size: number;
+  keyword?: string;
+  status?: number;
+}
+
+export interface DictItemResponse {
+  id: string;
+  typeId: string;
+  label: string;
+  value: string;
+  sort: number;
+  status: number;
+  remark: string | null;
+}
+
+export interface DictItemCreateRequest {
+  label: string;
+  value: string;
+  sort: number;
+  status: number;
+  remark: string | null;
+}
+
+export interface DictItemUpdateRequest {
+  label: string;
+  value: string;
+  sort: number;
+  status: number;
+  remark: string | null;
+}
+
+export interface DictItemOptionResponse {
+  id: string;
+  label: string;
+  value: string;
+  sort: number;
+}
+
 export interface LoginLogPageRequest {
   page: number;
   size: number;
