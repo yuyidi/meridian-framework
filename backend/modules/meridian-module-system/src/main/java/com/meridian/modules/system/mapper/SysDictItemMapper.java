@@ -9,8 +9,17 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 public interface SysDictItemMapper extends BaseMapper<SysDictItemEntity> {
+    @Select("""
+            SELECT i.*
+            FROM sys_dict_item i
+            WHERE i.deleted = 0 AND i.type_id = #{typeId} AND i.status = 1
+            ORDER BY i.sort ASC, i.id ASC
+            """)
+    List<SysDictItemEntity> selectEnabledOptions(@Param("typeId") Long typeId);
+
     @Select("""
             <script>
             SELECT i.*

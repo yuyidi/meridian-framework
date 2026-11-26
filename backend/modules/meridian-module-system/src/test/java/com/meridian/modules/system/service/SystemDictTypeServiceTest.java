@@ -5,8 +5,11 @@ import com.meridian.modules.system.annotation.OperationLog;
 import com.meridian.modules.system.dto.DictTypeCreateRequest;
 import com.meridian.modules.system.dto.DictTypePageRequest;
 import com.meridian.modules.system.dto.DictTypeResponse;
+import com.meridian.modules.system.dto.DictItemOptionResponse;
 import com.meridian.modules.system.dto.DictTypeUpdateRequest;
+import com.meridian.modules.system.entity.SysDictItemEntity;
 import com.meridian.modules.system.entity.SysDictTypeEntity;
+import com.meridian.modules.system.mapper.SysDictItemMapper;
 import com.meridian.modules.system.mapper.SysDictTypeMapper;
 import com.meridian.modules.system.web.DictTypeController;
 import com.meridian.platform.core.error.StandardErrorCode;
@@ -25,6 +28,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.apache.ibatis.annotations.Param;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +51,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -66,6 +71,7 @@ class SystemDictTypeServiceTest {
     private static final LocalDateTime CREATED_AT = LocalDateTime.of(2026, 11, 25, 10, 0);
 
     private SysDictTypeMapper dictTypeMapper;
+    private SysDictItemMapper dictItemMapper;
     private PlatformTransactionManager transactionManager;
     private TransactionTemplate transactionTemplate;
     private SystemDictTypeService service;
@@ -73,9 +79,10 @@ class SystemDictTypeServiceTest {
     @BeforeEach
     void setUp() {
         dictTypeMapper = Mockito.mock(SysDictTypeMapper.class);
+        dictItemMapper = Mockito.mock(SysDictItemMapper.class);
         transactionManager = Mockito.mock(PlatformTransactionManager.class);
         transactionTemplate = new TransactionTemplate(transactionManager);
-        service = new SystemDictTypeService(dictTypeMapper, transactionTemplate);
+        service = new SystemDictTypeService(dictTypeMapper, dictItemMapper, transactionTemplate);
     }
 
     @AfterEach
@@ -132,6 +139,116 @@ class SystemDictTypeServiceTest {
                 .contains("t.code LIKE")
                 .contains("t.name LIKE")
                 .contains("ORDER BY t.id DESC");
+    }
+
+    @Test
+    void loadOptionsByCodeReturnsEnabledItemsFromEnabledDictionary() {
+        when(dictTypeMapper.selectActiveByCode("gender")).thenReturn(
+                dictType(TYPE_ID, "gender", "Gender", 1));
+        when(dictItemMapper.selectEnabledOptions(TYPE_ID)).thenReturn(List.of(
+                dictItem(1L, "男", "MALE", 1),
+                dictItem(2L, "女", "FEMALE", 2)
+        ));
+
+        assertThat(service.loadOptionsByCode("gender")).containsExactly(
+                new DictItemOptionResponse("1", "男", "MALE", 1),
+                new DictItemOptionResponse("2", "女", "FEMALE", 2)
+        );
+        verify(dictTypeMapper).selectActiveByCode("gender");
+        verify(dictItemMapper).selectEnabledOptions(TYPE_ID);
+    }
+
+    @Test
+    void loadOptionsByCodeOrdersOptionsBySortThenId() throws Exception {
+        when(dictTypeMapper.selectActiveByCode("gender")).thenReturn(
+                dictType(TYPE_ID, "gender", "Gender", 1));
+        when(dictItemMapper.selectEnabledOptions(TYPE_ID)).thenReturn(List.of(
+                dictItem(1L, "First", "FIRST", 1),
+                dictItem(2L, "Second", "SECOND", 1),
+                dictItem(3L, "Later", "LATER", 2)
+        ));
+
+        assertThat(service.loadOptionsByCode("gender"))
+                .extracting(DictItemOptionResponse::sort, DictItemOptionResponse::id)
+                .containsExactly(
+                        tuple(1, "1"),
+                        tuple(1, "2"),
+                        tuple(2, "3")
+                );
+    }
+
+    @Test
+    void loadOptionsByCodeExcludesDeletedAndDisabledItems() throws Exception {
+        Method method = SysDictItemMapper.class.getMethod("selectEnabledOptions", Long.class);
+        assertThat(method.getParameters()).hasSize(1);
+        assertThat(method.getParameters()[0].getAnnotation(Param.class).value())
+                .isEqualTo("typeId");
+        String sql = String.join("\n", method.getAnnotation(
+                org.apache.ibatis.annotations.Select.class).value());
+
+        assertThat(sql)
+                .contains("i.deleted = 0")
+                .contains("i.type_id = #{typeId}")
+                .contains("i.status = 1")
+                .contains("ORDER BY i.sort ASC, i.id ASC");
+    }
+
+    @Test
+    void loadOptionsByCodeRejectsUnknownDictionaryWithValidationError() {
+        when(dictTypeMapper.selectActiveByCode("missing")).thenReturn(null);
+
+        assertThatThrownBy(() -> service.loadOptionsByCode("missing"))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode())
+                            .isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002");
+                });
+
+        verifyNoInteractions(dictItemMapper);
+    }
+
+    @Test
+    void loadOptionsByCodeRejectsDisabledDictionaryWithValidationError() throws Exception {
+        when(dictTypeMapper.selectActiveByCode("disabled")).thenReturn(null);
+
+        assertThatThrownBy(() -> service.loadOptionsByCode("disabled"))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002"));
+
+        Method method = SysDictTypeMapper.class.getMethod("selectActiveByCode", String.class);
+        assertThat(method.getParameters()[0].getAnnotation(Param.class).value())
+                .isEqualTo("code");
+        String sql = String.join("\n", method.getAnnotation(
+                org.apache.ibatis.annotations.Select.class).value());
+        assertThat(sql)
+                .contains("deleted = 0")
+                .contains("status = 1")
+                .contains("code = #{code}");
+
+        verifyNoInteractions(dictItemMapper);
+    }
+
+    @Test
+    void controllerOptionsBindsByCodeRouteAndListPermission() throws Exception {
+        when(dictTypeMapper.selectActiveByCode("gender")).thenReturn(
+                dictType(TYPE_ID, "gender", "Gender", 1));
+        when(dictItemMapper.selectEnabledOptions(TYPE_ID)).thenReturn(List.of(
+                dictItem(1L, "男", "MALE", 1)
+        ));
+        DictTypeController controller = new DictTypeController(service);
+
+        Result<List<DictItemOptionResponse>> result = controller.options("gender");
+
+        assertThat(result.getCode()).isEqualTo(0);
+        assertThat(result.getData()).containsExactly(
+                new DictItemOptionResponse("1", "男", "MALE", 1));
+        Method options = DictTypeController.class.getMethod("options", String.class);
+        assertThat(options.getAnnotation(GetMapping.class).value())
+                .containsExactly("/dicts/by-code/{code}/items");
+        assertThat(options.getAnnotation(RequirePermission.class).value())
+                .isEqualTo("system:dict:list");
+        assertThat(options.getAnnotation(OperationLog.class)).isNull();
+        assertThat(options.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
     }
 
     @Test
@@ -544,6 +661,18 @@ class SystemDictTypeServiceTest {
         page.setRecords(records);
         page.setTotal(total);
         return page;
+    }
+
+    private SysDictItemEntity dictItem(Long id, String label, String value, Integer sort) {
+        SysDictItemEntity entity = new SysDictItemEntity();
+        entity.setId(id);
+        entity.setTypeId(TYPE_ID);
+        entity.setLabel(label);
+        entity.setValue(value);
+        entity.setSort(sort);
+        entity.setStatus(1);
+        entity.setDeleted(0);
+        return entity;
     }
 
     private SysDictTypeEntity dictType(Long id, String code, String name, Integer status) {

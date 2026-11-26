@@ -1,6 +1,7 @@
 package com.meridian.modules.system.web;
 
 import com.meridian.modules.system.annotation.OperationLog;
+import com.meridian.modules.system.dto.DictItemOptionResponse;
 import com.meridian.modules.system.dto.DictTypeCreateRequest;
 import com.meridian.modules.system.dto.DictTypePageRequest;
 import com.meridian.modules.system.dto.DictTypeResponse;
@@ -21,6 +22,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/system")
 public class DictTypeController {
@@ -34,6 +37,12 @@ public class DictTypeController {
     @RequirePermission("system:dict:list")
     public Result<PageResult<DictTypeResponse>> page(DictTypePageRequest request) {
         return Result.success(dictTypeService.pageDictTypes(request));
+    }
+
+    @GetMapping("/dicts/by-code/{code}/items")
+    @RequirePermission("system:dict:list")
+    public Result<List<DictItemOptionResponse>> options(@PathVariable String code) {
+        return Result.success(dictTypeService.loadOptionsByCode(code));
     }
 
     @PostMapping("/dicts")

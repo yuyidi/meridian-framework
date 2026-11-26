@@ -12,6 +12,14 @@ import java.time.LocalDateTime;
 
 public interface SysDictTypeMapper extends BaseMapper<SysDictTypeEntity> {
     @Select("""
+            SELECT *
+            FROM sys_dict_type
+            WHERE deleted = 0 AND status = 1 AND code = #{code}
+            LIMIT 1
+            """)
+    SysDictTypeEntity selectActiveByCode(@Param("code") String code);
+
+    @Select("""
             <script>
             SELECT
               t.*,

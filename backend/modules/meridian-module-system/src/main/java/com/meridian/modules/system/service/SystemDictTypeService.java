@@ -2,11 +2,14 @@ package com.meridian.modules.system.service;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.meridian.modules.system.dto.DictItemOptionResponse;
 import com.meridian.modules.system.dto.DictTypeCreateRequest;
 import com.meridian.modules.system.dto.DictTypePageRequest;
 import com.meridian.modules.system.dto.DictTypeResponse;
 import com.meridian.modules.system.dto.DictTypeUpdateRequest;
+import com.meridian.modules.system.entity.SysDictItemEntity;
 import com.meridian.modules.system.entity.SysDictTypeEntity;
+import com.meridian.modules.system.mapper.SysDictItemMapper;
 import com.meridian.modules.system.mapper.SysDictTypeMapper;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
@@ -24,13 +27,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class SystemDictTypeService {
     private final SysDictTypeMapper dictTypeMapper;
+    private final SysDictItemMapper dictItemMapper;
     private final TransactionTemplate transactionTemplate;
 
     public SystemDictTypeService(
             SysDictTypeMapper dictTypeMapper,
+            SysDictItemMapper dictItemMapper,
             TransactionTemplate transactionTemplate
     ) {
         this.dictTypeMapper = dictTypeMapper;
+        this.dictItemMapper = dictItemMapper;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -54,6 +60,19 @@ public class SystemDictTypeService {
                 (int) result.getCurrent(),
                 (int) result.getSize()
         );
+    }
+
+    public List<DictItemOptionResponse> loadOptionsByCode(String code) {
+        SysDictTypeEntity dictType = dictTypeMapper.selectActiveByCode(code);
+        if (dictType == null || !Objects.equals(dictType.getStatus(), 1)) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    "Dictionary type does not exist or is disabled: " + code
+            );
+        }
+        return dictItemMapper.selectEnabledOptions(dictType.getId()).stream()
+                .map(this::toOptionResponse)
+                .toList();
     }
 
     public DictTypeResponse createDictType(DictTypeCreateRequest request) {
@@ -115,6 +134,15 @@ public class SystemDictTypeService {
                 throw notFound(id);
             }
         });
+    }
+
+    private DictItemOptionResponse toOptionResponse(SysDictItemEntity dictItem) {
+        return new DictItemOptionResponse(
+                String.valueOf(dictItem.getId()),
+                dictItem.getLabel(),
+                dictItem.getValue(),
+                dictItem.getSort()
+        );
     }
 
     private DictTypeResponse toResponse(SysDictTypeEntity dictType) {
