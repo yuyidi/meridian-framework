@@ -55,6 +55,7 @@ public interface SysDictItemMapper extends BaseMapper<SysDictItemEntity> {
             """)
     int logicalDeleteById(
             @Param("id") Long id,
+            @Param("typeId") Long typeId,
             @Param("operatorId") Long operatorId,
             @Param("updatedAt") LocalDateTime updatedAt
     );

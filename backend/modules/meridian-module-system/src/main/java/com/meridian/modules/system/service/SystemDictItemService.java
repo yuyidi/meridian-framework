@@ -115,10 +115,14 @@ public class SystemDictItemService {
         dictItem.setRemark(request.remark());
         dictItem.setUpdatedBy(currentUserId);
         dictItem.setUpdatedAt(LocalDateTime.now());
+        int updatedItems;
         try {
-            dictItemMapper.updateById(dictItem);
+            updatedItems = dictItemMapper.updateById(dictItem);
         } catch (DuplicateKeyException exception) {
             throw duplicateValue(request.value());
+        }
+        if (updatedItems == 0) {
+            throw itemNotFound(itemId);
         }
         return toResponse(dictItem);
     }
@@ -129,6 +133,7 @@ public class SystemDictItemService {
         Long currentUserId = currentUserId();
         int deletedItems = dictItemMapper.logicalDeleteById(
                 itemId,
+                typeId,
                 currentUserId,
                 LocalDateTime.now()
         );

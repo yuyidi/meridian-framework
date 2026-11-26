@@ -227,6 +227,26 @@ class SystemDictItemServiceTest {
     }
 
     @Test
+    void updateRejectsItemDeletedAfterExistenceCheck() {
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
+        when(dictItemMapper.selectById(ITEM_ID)).thenReturn(dictItem(
+                ITEM_ID, TYPE_ID, "男", "MALE", 1, 1, null));
+        when(dictItemMapper.countDuplicateValue(TYPE_ID, "FEMALE", ITEM_ID)).thenReturn(0L);
+        when(dictItemMapper.updateById(any(SysDictItemEntity.class))).thenReturn(0);
+
+        assertThatThrownBy(() -> service.updateDictItem(
+                TYPE_ID,
+                ITEM_ID,
+                new DictItemUpdateRequest("女", "FEMALE", 2, 1, null)
+        )).isInstanceOfSatisfying(BusinessException.class, exception -> {
+            assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_NOT_FOUND);
+            assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+            assertThat(exception.getStatus()).isEqualTo(404);
+        });
+    }
+
+    @Test
     void createRejectsDuplicateLiveValueInsideSameDictionary() {
         when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.countDuplicateValue(TYPE_ID, "MALE", null)).thenReturn(1L);
@@ -343,7 +363,7 @@ class SystemDictItemServiceTest {
                     assertThat(exception.getStatus()).isEqualTo(404);
                 });
 
-        verify(dictItemMapper, never()).logicalDeleteById(anyLong(), anyLong(), any());
+        verify(dictItemMapper, never()).logicalDeleteById(anyLong(), anyLong(), anyLong(), any());
     }
 
     @Test
@@ -356,7 +376,7 @@ class SystemDictItemServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404"));
 
-        verify(dictItemMapper, never()).logicalDeleteById(anyLong(), anyLong(), any());
+        verify(dictItemMapper, never()).logicalDeleteById(anyLong(), anyLong(), anyLong(), any());
     }
 
     @Test
@@ -421,7 +441,7 @@ class SystemDictItemServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404"));
 
-        verify(dictItemMapper, never()).logicalDeleteById(anyLong(), anyLong(), any());
+        verify(dictItemMapper, never()).logicalDeleteById(anyLong(), anyLong(), anyLong(), any());
     }
 
     @Test
@@ -468,22 +488,59 @@ class SystemDictItemServiceTest {
     }
 
     @Test
+    void logicalDeleteMapperContractBindsIdTypeOperatorAndTimestamp() {
+        Method logicalDelete = java.util.Arrays.stream(SysDictItemMapper.class.getDeclaredMethods())
+                .filter(method -> method.getName().equals("logicalDeleteById"))
+                .findFirst()
+                .orElse(null);
+        assertThat(logicalDelete).isNotNull();
+        assertThat(logicalDelete.getParameterTypes()).containsExactly(
+                Long.class,
+                Long.class,
+                Long.class,
+                LocalDateTime.class
+        );
+        org.apache.ibatis.annotations.Param id =
+                logicalDelete.getParameters()[0].getAnnotation(org.apache.ibatis.annotations.Param.class);
+        org.apache.ibatis.annotations.Param typeId =
+                logicalDelete.getParameters()[1].getAnnotation(org.apache.ibatis.annotations.Param.class);
+        org.apache.ibatis.annotations.Param operatorId =
+                logicalDelete.getParameters()[2].getAnnotation(org.apache.ibatis.annotations.Param.class);
+        org.apache.ibatis.annotations.Param updatedAt =
+                logicalDelete.getParameters()[3].getAnnotation(org.apache.ibatis.annotations.Param.class);
+        assertThat(id).isNotNull();
+        assertThat(id.value()).isEqualTo("id");
+        assertThat(typeId).isNotNull();
+        assertThat(typeId.value()).isEqualTo("typeId");
+        assertThat(operatorId).isNotNull();
+        assertThat(operatorId.value()).isEqualTo("operatorId");
+        assertThat(updatedAt).isNotNull();
+        assertThat(updatedAt.value()).isEqualTo("updatedAt");
+    }
+
+    @Test
     void deleteLogicallyDeletesItemWithOwnIdAsDeleteToken() throws Exception {
         currentUser(CURRENT_USER_ID);
         when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.selectById(ITEM_ID)).thenReturn(dictItem(
                 ITEM_ID, TYPE_ID, "男", "MALE", 1, 1, null));
-        when(dictItemMapper.logicalDeleteById(eq(ITEM_ID), eq(CURRENT_USER_ID), isNotNull()))
+        when(dictItemMapper.logicalDeleteById(eq(ITEM_ID), eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull()))
                 .thenReturn(1);
 
         service.deleteDictItem(TYPE_ID, ITEM_ID);
 
         verify(dictItemMapper).logicalDeleteById(
-                eq(ITEM_ID), eq(CURRENT_USER_ID), isNotNull());
+                eq(ITEM_ID), eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull());
         String sql = String.join(
                 "\n",
                 SysDictItemMapper.class
-                        .getMethod("logicalDeleteById", Long.class, Long.class, LocalDateTime.class)
+                        .getMethod(
+                                "logicalDeleteById",
+                                Long.class,
+                                Long.class,
+                                Long.class,
+                                LocalDateTime.class
+                        )
                         .getAnnotation(org.apache.ibatis.annotations.Update.class)
                         .value()
         );
@@ -607,7 +664,7 @@ class SystemDictItemServiceTest {
                 "60", "70", new DictItemUpdateRequest("女", "FEMALE", 2, 1, null));
         assertThat(updateResult.getData().id()).isEqualTo("70");
 
-        when(dictItemMapper.logicalDeleteById(eq(ITEM_ID), eq(CURRENT_USER_ID), isNotNull()))
+        when(dictItemMapper.logicalDeleteById(eq(ITEM_ID), eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull()))
                 .thenReturn(1);
         Result<Void> deleteResult = controller.delete("60", "70");
         assertThat(deleteResult.getCode()).isEqualTo(0);
@@ -617,7 +674,7 @@ class SystemDictItemServiceTest {
         verify(dictItemMapper).updateById(argThat((SysDictItemEntity updated) ->
                 updated.getId().equals(ITEM_ID) && updated.getTypeId().equals(TYPE_ID)));
         verify(dictItemMapper).logicalDeleteById(
-                eq(ITEM_ID), eq(CURRENT_USER_ID), isNotNull());
+                eq(ITEM_ID), eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull());
     }
 
     @Test
