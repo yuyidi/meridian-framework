@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
@@ -52,9 +53,11 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNotNull;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class SystemDictTypeServiceTest {
@@ -231,6 +234,44 @@ class SystemDictTypeServiceTest {
     }
 
     @Test
+    void createMapsDuplicateKeyFailureToValidationError() {
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.countDuplicateCode("gender", null)).thenReturn(0L);
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+        doThrow(new DuplicateKeyException("Duplicate entry 'gender'"))
+                .when(dictTypeMapper).insert(any(SysDictTypeEntity.class));
+
+        assertThatThrownBy(() -> service.createDictType(new DictTypeCreateRequest(
+                "gender", "Gender", 1, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002");
+                    assertThat(exception.getMessage()).contains("gender");
+                });
+
+        verify(transactionManager).rollback(transaction);
+        verify(transactionManager, never()).commit(transaction);
+    }
+
+    @Test
+    void updateMapsDuplicateKeyFailureToValidationError() {
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(dictType(TYPE_ID, "gender", "Gender", 1));
+        when(dictTypeMapper.countDuplicateCode("locale", TYPE_ID)).thenReturn(0L);
+        doThrow(new DuplicateKeyException("Duplicate entry 'locale'"))
+                .when(dictTypeMapper).updateById(any(SysDictTypeEntity.class));
+
+        assertThatThrownBy(() -> service.updateDictType(TYPE_ID, new DictTypeUpdateRequest(
+                "locale", "Locale", 1, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002");
+                    assertThat(exception.getMessage()).contains("locale");
+                });
+    }
+
+    @Test
     void updateRejectsMissingActiveType() {
         currentUser(CURRENT_USER_ID);
         when(dictTypeMapper.selectById(404L)).thenReturn(null);
@@ -293,7 +334,7 @@ class SystemDictTypeServiceTest {
         );
         assertThat(itemSql)
                 .contains("deleted = 1")
-                .contains("delete_token = #{typeId}")
+                .contains("delete_token = id")
                 .contains("type_id = #{typeId}")
                 .contains("deleted = 0");
         assertThat(typeSql)
@@ -327,6 +368,21 @@ class SystemDictTypeServiceTest {
         assertThat(result.getSize()).isEqualTo(200);
         verify(dictTypeMapper).selectDictTypes(
                 argThat(page -> page.getSize() == 200), eq(null), eq(null));
+    }
+
+    @Test
+    void pageRejectsStatusOutsideZeroAndOne() {
+        Integer invalidStatus = 2;
+
+        assertThatThrownBy(() -> service.pageDictTypes(
+                new DictTypePageRequest(null, invalidStatus, 1L, 20L)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002");
+                    assertThat(exception.getMessage()).contains("status").contains("0 or 1");
+                });
+
+        verifyNoInteractions(dictTypeMapper);
     }
 
     @Test
@@ -365,6 +421,64 @@ class SystemDictTypeServiceTest {
     }
 
     @Test
+    void controllerParsesValidStringPathIdsToLongServiceIds() {
+        currentUser(CURRENT_USER_ID);
+        DictTypeController controller = new DictTypeController(service);
+        SysDictTypeEntity existing = dictType(TYPE_ID, "gender", "Gender", 1);
+        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(existing);
+        when(dictTypeMapper.countDuplicateCode("locale", TYPE_ID)).thenReturn(0L);
+        when(dictTypeMapper.updateById(any(SysDictTypeEntity.class))).thenReturn(1);
+
+        controller.update("60", new DictTypeUpdateRequest(
+                "locale", "Locale", 1, null));
+
+        ArgumentCaptor<SysDictTypeEntity> updateCaptor =
+                ArgumentCaptor.forClass(SysDictTypeEntity.class);
+        verify(dictTypeMapper).updateById(updateCaptor.capture());
+        assertThat(updateCaptor.getValue().getId()).isEqualTo(TYPE_ID);
+
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+        when(dictTypeMapper.logicalDeleteItemsByTypeId(
+                eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull())).thenReturn(2);
+        when(dictTypeMapper.logicalDeleteById(
+                eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull())).thenReturn(1);
+
+        controller.delete("60");
+
+        verify(dictTypeMapper).logicalDeleteById(
+                eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull());
+    }
+
+    @Test
+    void controllerRejectsInvalidStringPathIdsWithValidationError() {
+        DictTypeController controller = new DictTypeController(service);
+        DictTypeUpdateRequest request = new DictTypeUpdateRequest(
+                "gender", "Gender", 1, null);
+
+        assertThatThrownBy(() -> controller.update("not-a-number", request))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002");
+                    assertThat(exception.getMessage())
+                            .contains("Dictionary type ID")
+                            .contains("valid numeric string")
+                            .contains("not-a-number");
+                });
+        assertThatThrownBy(() -> controller.delete("abc"))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002");
+                    assertThat(exception.getMessage())
+                            .contains("Dictionary type ID")
+                            .contains("valid numeric string")
+                            .contains("abc");
+                });
+
+        verifyNoInteractions(dictTypeMapper);
+    }
+
+    @Test
     void controllerExposesBoundRoutesPermissionsOperationLogsAndNumericSuccess() throws Exception {
         DictTypeController controller = new DictTypeController(service);
         Page<SysDictTypeEntity> mapperPage = page(List.of(), 0L, 1L, 20L);
@@ -391,14 +505,14 @@ class SystemDictTypeServiceTest {
         assertValidatedRequestBody(create);
 
         Method update = DictTypeController.class.getMethod(
-                "update", Long.class, DictTypeUpdateRequest.class);
+                "update", String.class, DictTypeUpdateRequest.class);
         assertThat(update.getAnnotation(PutMapping.class).value()).containsExactly("/dicts/{id}");
         assertThat(update.getAnnotation(RequirePermission.class).value()).isEqualTo("system:dict:update");
         assertOperationLog(update, "更新字典");
         assertThat(update.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
         assertValidatedRequestBody(update);
 
-        Method delete = DictTypeController.class.getMethod("delete", Long.class);
+        Method delete = DictTypeController.class.getMethod("delete", String.class);
         assertThat(delete.getAnnotation(DeleteMapping.class).value()).containsExactly("/dicts/{id}");
         assertThat(delete.getAnnotation(RequirePermission.class).value()).isEqualTo("system:dict:delete");
         assertOperationLog(delete, "删除字典");

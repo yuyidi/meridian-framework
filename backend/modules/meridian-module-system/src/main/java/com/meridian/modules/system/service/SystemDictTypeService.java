@@ -15,6 +15,7 @@ import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,7 @@ public class SystemDictTypeService {
     }
 
     public PageResult<DictTypeResponse> pageDictTypes(DictTypePageRequest request) {
+        requireValidStatus(request.status());
         Page<SysDictTypeEntity> page = new Page<>(
                 request.normalizedPage(),
                 request.normalizedSize()
@@ -73,7 +75,11 @@ public class SystemDictTypeService {
         dictType.setDeleted(0);
         dictType.setDeleteToken(0L);
 
-        transactionTemplate.executeWithoutResult(status -> dictTypeMapper.insert(dictType));
+        try {
+            transactionTemplate.executeWithoutResult(status -> dictTypeMapper.insert(dictType));
+        } catch (DuplicateKeyException exception) {
+            throw duplicateCode(request.code());
+        }
         return toResponse(dictType);
     }
 
@@ -90,7 +96,11 @@ public class SystemDictTypeService {
         dictType.setRemark(request.remark());
         dictType.setUpdatedBy(currentUserId);
         dictType.setUpdatedAt(LocalDateTime.now());
-        dictTypeMapper.updateById(dictType);
+        try {
+            dictTypeMapper.updateById(dictType);
+        } catch (DuplicateKeyException exception) {
+            throw duplicateCode(request.code());
+        }
         return toResponse(dictType);
     }
 
@@ -125,6 +135,15 @@ public class SystemDictTypeService {
             throw notFound(id);
         }
         return dictType;
+    }
+
+    private void requireValidStatus(Integer status) {
+        if (status != null && (status < 0 || status > 1)) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    "Dictionary type status must be 0 or 1"
+            );
+        }
     }
 
     private String normalizeKeyword(String keyword) {

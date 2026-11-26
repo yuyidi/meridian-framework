@@ -52,7 +52,7 @@ public interface SysDictTypeMapper extends BaseMapper<SysDictTypeEntity> {
     @Update("""
             UPDATE sys_dict_item
             SET deleted = 1,
-                delete_token = #{typeId},
+                delete_token = id,
                 updated_by = #{operatorId},
                 updated_at = #{updatedAt}
             WHERE type_id = #{typeId} AND deleted = 0
