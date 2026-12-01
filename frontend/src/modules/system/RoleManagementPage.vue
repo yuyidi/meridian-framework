@@ -7,14 +7,22 @@ import {
   getRoleMenus,
   loadRoles,
   updateRole,
+  ROLE_DATA_SCOPES,
 } from '@/api/system/role';
 import { loadMenus } from '@/api/system/menu';
 import type {
   MenuDetailResponse,
   RoleCreateRequest,
+  RoleDataScope,
   RoleSummaryResponse,
   RoleUpdateRequest,
 } from '@/api/system/types';
+import AForm from '@arco-design/web-vue/es/form';
+import AFormItem from '@arco-design/web-vue/es/form/form-item';
+import AOption from '@arco-design/web-vue/es/select/option';
+import ASelect from '@arco-design/web-vue/es/select';
+import '@arco-design/web-vue/es/form/style/css.js';
+import '@arco-design/web-vue/es/select/style/css.js';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import ConfirmDialog from '@/components/business/ConfirmDialog.vue';
@@ -30,6 +38,7 @@ interface RoleFormState {
   code: string;
   description: string;
   status: number;
+  dataScope: RoleDataScope;
 }
 
 interface MenuRow extends MenuDetailResponse {
@@ -38,6 +47,12 @@ interface MenuRow extends MenuDetailResponse {
 
 const BUILT_IN_ROLE_CODES = new Set(['SUPER_ADMIN', 'SYSTEM_ADMIN', 'USER']);
 const ROLE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{1,63}$/;
+const ROLE_DATA_SCOPE_LABELS: Record<RoleDataScope, string> = {
+  ALL: '全部数据',
+  ORG_AND_CHILDREN: '本组织及下级组织',
+  ORG_ONLY: '仅本组织',
+  SELF: '仅本人数据',
+};
 
 const permissions = usePermissionStore();
 
@@ -68,11 +83,13 @@ const roleForm = reactive<RoleFormState>({
   code: '',
   description: '',
   status: 1,
+  dataScope: 'SELF',
 });
 
 const columns = [
   { key: 'name', label: '角色名称' },
   { key: 'code', label: '角色编码' },
+  { key: 'dataScope', label: '数据范围' },
   { key: 'status', label: '状态' },
   { key: 'actions', label: '操作', align: 'right' as const },
 ];
@@ -110,6 +127,11 @@ function roleRow(row: Record<string, unknown>): RoleSummaryResponse {
   return row as unknown as RoleSummaryResponse;
 }
 
+function roleDataScopeLabel(row: Record<string, unknown>): string {
+  const dataScope = row.dataScope as RoleDataScope;
+  return ROLE_DATA_SCOPE_LABELS[dataScope] ?? '';
+}
+
 function isBuiltInRole(role: RoleSummaryResponse): boolean {
   return BUILT_IN_ROLE_CODES.has(role.code);
 }
@@ -142,6 +164,7 @@ function openCreateRole() {
   roleForm.code = '';
   roleForm.description = '';
   roleForm.status = 1;
+  roleForm.dataScope = 'SELF';
   roleError.value = null;
   roleFormOpen.value = true;
 }
@@ -153,6 +176,7 @@ function openEditRole(role: RoleSummaryResponse) {
   roleForm.code = role.code;
   roleForm.description = '';
   roleForm.status = role.status;
+  roleForm.dataScope = role.dataScope;
   roleError.value = null;
   roleFormOpen.value = true;
 }
@@ -176,6 +200,7 @@ async function submitRoleForm() {
       code: roleForm.code.trim(),
       description: nullIfEmpty(roleForm.description),
       status: roleForm.status,
+      dataScope: roleForm.dataScope,
     };
 
     saving.value = true;
@@ -200,6 +225,7 @@ async function submitRoleForm() {
     name: roleForm.name.trim(),
     description: nullIfEmpty(roleForm.description),
     status: roleForm.status,
+    dataScope: roleForm.dataScope,
   };
 
   saving.value = true;
@@ -351,6 +377,9 @@ onMounted(async () => {
           {{ row.code }}
         </code>
       </template>
+      <template #cell-dataScope="{ row }">
+        <span>{{ roleDataScopeLabel(row) }}</span>
+      </template>
       <template #cell-status="{ row }">
         <StatusBadge :status="Number(row.status)" />
       </template>
@@ -391,7 +420,11 @@ onMounted(async () => {
       @close="roleFormOpen = false"
       @submit="submitRoleForm"
     >
-      <div class="space-y-4">
+      <a-form
+        :model="roleForm"
+        layout="vertical"
+        class="space-y-4"
+      >
         <p
           v-if="roleError"
           data-testid="role-error"
@@ -399,37 +432,49 @@ onMounted(async () => {
           class="rounded-[var(--radius-control)] border border-[var(--color-danger)] bg-[var(--color-danger-subtle)] px-4 py-3 text-sm text-[var(--color-danger)]"
         >{{ roleError }}</p>
 
-        <label class="block space-y-1.5">
-          <span class="text-sm text-text-secondary">角色名称</span>
+        <a-form-item field="name" label="角色名称" required>
           <Input
             v-model="roleForm.name"
             data-testid="role-name"
             required
             placeholder="请输入角色名称"
           />
-        </label>
+        </a-form-item>
 
-        <label v-if="roleFormMode === 'create'" class="block space-y-1.5">
-          <span class="text-sm text-text-secondary">角色编码</span>
+        <a-form-item v-if="roleFormMode === 'create'" field="code" label="角色编码" required>
           <Input
             v-model="roleForm.code"
             data-testid="role-code"
             required
             placeholder="例如 OPERATOR"
           />
-        </label>
+        </a-form-item>
 
-        <label class="block space-y-1.5">
-          <span class="text-sm text-text-secondary">描述</span>
+        <a-form-item field="description" label="描述">
           <Input
             v-model="roleForm.description"
             data-testid="role-description"
             placeholder="选填"
           />
-        </label>
+        </a-form-item>
 
-        <label class="block space-y-1.5">
-          <span class="text-sm text-text-secondary">状态</span>
+        <a-form-item field="dataScope" label="数据范围" required>
+          <a-select
+            v-model="roleForm.dataScope"
+            data-testid="role-data-scope"
+            placeholder="请选择数据范围"
+          >
+            <a-option
+              v-for="dataScope in ROLE_DATA_SCOPES"
+              :key="dataScope"
+              :value="dataScope"
+              :label="ROLE_DATA_SCOPE_LABELS[dataScope]"
+              :data-testid="`data-scope-option-${dataScope}`"
+            >{{ ROLE_DATA_SCOPE_LABELS[dataScope] }}</a-option>
+          </a-select>
+        </a-form-item>
+
+        <a-form-item field="status" label="状态">
           <select
             v-model="roleForm.status"
             class="h-9 w-full rounded-[var(--radius-control)] border border-border-default bg-surface-raised px-3 text-sm text-text-primary outline-none focus:ring-2 focus:ring-[var(--color-border-focus)]"
@@ -437,8 +482,8 @@ onMounted(async () => {
             <option :value="1">启用</option>
             <option :value="0">禁用</option>
           </select>
-        </label>
-      </div>
+        </a-form-item>
+      </a-form>
     </FormDrawer>
 
     <FormDrawer

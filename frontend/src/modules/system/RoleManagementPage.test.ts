@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent } from 'vue';
+import { afterEach, beforeEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { defineComponent, nextTick } from 'vue';
 import RoleManagementPage from './RoleManagementPage.vue';
 import { usePermissionStore } from '@/stores/permission-store';
 import {
@@ -15,19 +15,35 @@ import {
 import { loadMenus } from '@/api/system/menu';
 import type { MenuDetailResponse, RoleSummaryResponse } from '@/api/system/types';
 
-vi.mock('@/api/system/role', () => ({
-  loadRoles: vi.fn(),
-  createRole: vi.fn(),
-  updateRole: vi.fn(),
-  deleteRole: vi.fn(),
-  getRoleMenus: vi.fn(),
-  assignRoleMenus: vi.fn(),
-}));
+vi.mock('@/api/system/role', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/system/role')>();
+  return {
+    ...actual,
+    loadRoles: vi.fn(),
+    createRole: vi.fn(),
+    updateRole: vi.fn(),
+    deleteRole: vi.fn(),
+    getRoleMenus: vi.fn(),
+    assignRoleMenus: vi.fn(),
+  };
+});
 
 vi.mock('@/api/system/menu', () => ({
   loadMenus: vi.fn(),
 }));
 
+beforeAll(() => {
+  window.matchMedia ??= vi.fn().mockImplementation((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }));
+});
 const roles: RoleSummaryResponse[] = [
   { id: '2', name: '普通用户', code: 'USER', status: 1, dataScope: 'SELF' },
   { id: '30', name: '运营', code: 'OPERATOR', status: 1, dataScope: 'ORG_ONLY' },
@@ -147,7 +163,38 @@ async function mountLoadedRolePage() {
   return wrapper;
 }
 
+function selectedDataScopeLabel(wrapper: VueWrapper): string {
+  const field = wrapper.find('[data-testid="role-data-scope"]');
+  if (!field.exists()) {
+    return '';
+  }
+
+  if (field.element instanceof HTMLSelectElement) {
+    return field.element.selectedOptions[0]?.textContent?.trim() ?? '';
+  }
+
+  return field.text().trim();
+}
+
+async function openDataScopeOptions(wrapper: VueWrapper) {
+  await wrapper.find('[data-testid="role-data-scope"]').trigger('click');
+  await nextTick();
+}
+
+async function selectDataScope(wrapper: VueWrapper, value: string) {
+  await openDataScopeOptions(wrapper);
+  const option = document.querySelector(`[data-testid="data-scope-option-${value}"]`);
+  expect(option).not.toBeNull();
+  option?.dispatchEvent(new Event('click', { bubbles: true }));
+  await nextTick();
+  await flushPromises();
+}
+
 describe('RoleManagementPage', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.mocked(loadRoles).mockReset();
@@ -170,6 +217,96 @@ describe('RoleManagementPage', () => {
     expect(wrapper.text()).toContain('USER');
     expect(wrapper.text()).toContain('运营');
     expect(wrapper.find('[data-state="enabled"]').exists()).toBe(true);
+  });
+
+  it('displays data scope labels in the role list', async () => {
+    const wrapper = await mountLoadedRolePage();
+
+    expect(wrapper.text()).toContain('仅本人数据');
+    expect(wrapper.text()).toContain('仅本组织');
+  });
+
+  it('defaults the create form to SELF data scope', async () => {
+    const wrapper = await mountLoadedRolePage();
+
+    await wrapper.find('[data-testid="create-role"]').trigger('click');
+
+    expect(selectedDataScopeLabel(wrapper)).toBe('仅本人数据');
+  });
+
+  it('sends the selected data scope when creating a role', async () => {
+    const wrapper = await mountLoadedRolePage();
+    vi.mocked(createRole).mockResolvedValue({
+      id: '31',
+      name: '区域管理员',
+      code: 'REGION_ADMIN',
+      description: null,
+      status: 1,
+      dataScope: 'ALL',
+      createdAt: null,
+    });
+
+    await wrapper.find('[data-testid="create-role"]').trigger('click');
+    await wrapper.find('[data-testid="role-name"]').setValue('区域管理员');
+    await wrapper.find('[data-testid="role-code"]').setValue('REGION_ADMIN');
+    await selectDataScope(wrapper, 'ALL');
+    await wrapper.find('[data-testid="role-form"]').trigger('submit');
+    await flushPromises();
+
+    expect(createRole).toHaveBeenCalledWith({
+      name: '区域管理员',
+      code: 'REGION_ADMIN',
+      description: null,
+      status: 1,
+      dataScope: 'ALL',
+    });
+  });
+
+  it('loads the existing data scope when editing a role', async () => {
+    const wrapper = await mountLoadedRolePage();
+
+    await wrapper.find('[data-testid="edit-role-30"]').trigger('click');
+
+    expect(selectedDataScopeLabel(wrapper)).toBe('仅本组织');
+  });
+
+  it('sends the selected data scope when updating a role', async () => {
+    const wrapper = await mountLoadedRolePage();
+    vi.mocked(updateRole).mockResolvedValue({
+      id: '30',
+      name: '运营团队',
+      code: 'OPERATOR',
+      description: null,
+      status: 1,
+      dataScope: 'ORG_AND_CHILDREN',
+      createdAt: null,
+    });
+
+    await wrapper.find('[data-testid="edit-role-30"]').trigger('click');
+    await wrapper.find('[data-testid="role-name"]').setValue('运营团队');
+    await selectDataScope(wrapper, 'ORG_AND_CHILDREN');
+    await wrapper.find('[data-testid="role-form"]').trigger('submit');
+    await flushPromises();
+
+    expect(updateRole).toHaveBeenCalledWith('30', {
+      name: '运营团队',
+      description: null,
+      status: 1,
+      dataScope: 'ORG_AND_CHILDREN',
+    });
+  });
+
+  it('renders only the four approved data scope options', async () => {
+    const wrapper = await mountLoadedRolePage();
+
+    await wrapper.find('[data-testid="create-role"]').trigger('click');
+    await openDataScopeOptions(wrapper);
+
+    const optionValues = Array.from(
+      document.querySelectorAll('[data-testid^="data-scope-option-"]'),
+    ).map((option) => option.getAttribute('data-testid')?.replace('data-scope-option-', ''));
+    expect(optionValues).toEqual(['ALL', 'ORG_AND_CHILDREN', 'ORG_ONLY', 'SELF']);
+    expect(document.body.textContent).not.toContain('CUSTOM_ORG');
   });
 
   it('validates role code format before create', async () => {
@@ -209,6 +346,7 @@ describe('RoleManagementPage', () => {
       code: 'OPERATOR',
       description: null,
       status: 1,
+      dataScope: 'SELF',
     });
 
     vi.mocked(updateRole).mockResolvedValue({
@@ -233,6 +371,7 @@ describe('RoleManagementPage', () => {
       name: '运营团队',
       description: 'Updated',
       status: 1,
+      dataScope: 'ORG_ONLY',
     });
   });
 
