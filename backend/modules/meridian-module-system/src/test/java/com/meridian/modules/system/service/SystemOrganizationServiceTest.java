@@ -15,22 +15,28 @@ import com.meridian.modules.system.dto.OrgUpdateRequest;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.meridian.modules.system.entity.SysOrgEntity;
 import com.meridian.modules.system.mapper.SysOrgMapper;
+import com.meridian.modules.system.model.DataScope;
+import com.meridian.modules.system.model.DataScopeContext;
 import com.meridian.modules.system.web.OrganizationController;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.Result;
 import com.meridian.platform.security.permission.RequirePermission;
+import com.meridian.platform.security.user.CurrentPrincipal;
+import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -44,8 +50,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 class SystemOrganizationServiceTest {
+    private static final Long CURRENT_USER_ID = 50L;
 
     private SysOrgMapper orgMapper;
+    private DataScopeResolver dataScopeResolver;
     private PlatformTransactionManager transactionManager;
     private TransactionTemplate transactionTemplate;
     private SystemOrganizationService service;
@@ -53,9 +61,23 @@ class SystemOrganizationServiceTest {
     @BeforeEach
     void setUp() {
         orgMapper = Mockito.mock(SysOrgMapper.class);
+        dataScopeResolver = Mockito.mock(DataScopeResolver.class);
         transactionManager = Mockito.mock(PlatformTransactionManager.class);
         transactionTemplate = new TransactionTemplate(transactionManager);
-        service = new SystemOrganizationService(orgMapper, transactionTemplate);
+        service = new SystemOrganizationService(
+                orgMapper,
+                dataScopeResolver,
+                new DataScopeGuard(),
+                transactionTemplate
+        );
+        currentUser(CURRENT_USER_ID);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID)).thenAnswer(invocation ->
+                new DataScopeContext(CURRENT_USER_ID, 2L, "/root/", DataScope.ALL));
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -64,7 +86,7 @@ class SystemOrganizationServiceTest {
         SysOrgEntity laterNumericId = org(10L, 1L, "Later", "/1/10/", 2, 1, 0);
         SysOrgEntity earlierNumericId = org(9L, 1L, "Earlier", "/1/9/", 2, 1, 0);
         SysOrgEntity grandchild = org(100L, 10L, "Grandchild", "/1/10/100/", 1, 1, 0);
-        when(orgMapper.selectAll())
+        when(orgMapper.selectAllInScope(any()))
                 .thenReturn(List.of(root, laterNumericId, earlierNumericId, grandchild));
 
         List<OrgTreeResponse> tree = service.listTree();
@@ -79,6 +101,135 @@ class SystemOrganizationServiceTest {
         assertThat(tree.get(0).children().get(1).children())
                 .extracting(OrgTreeResponse::id)
                 .containsExactly("100");
+    }
+
+    @Test
+    void treePassesAllScopeToMapperAndReturnsAllOrganizations() {
+        DataScopeContext scope = scope(DataScope.ALL);
+        SysOrgEntity root = org(2L, null, "Root", "/root/", 1, 1, 0);
+        SysOrgEntity child = org(3L, 2L, "Child", "/root/3/", 2, 1, 0);
+        SysOrgEntity outside = org(9L, null, "Outside", "/outside/", 1, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID)).thenReturn(scope);
+        when(orgMapper.selectAllInScope(scope)).thenReturn(List.of(root, child, outside));
+
+        List<OrgTreeResponse> tree = service.listTree();
+
+        assertThat(tree).extracting(OrgTreeResponse::id).containsExactly("2", "9");
+        assertThat(tree.get(0).children()).extracting(OrgTreeResponse::id).containsExactly("3");
+        verify(orgMapper).selectAllInScope(scope);
+    }
+
+    @Test
+    void treePassesOrgAndChildrenScopeToMapperAndReturnsCurrentAndDescendantOrganizations() {
+        DataScopeContext scope = scope(DataScope.ORG_AND_CHILDREN);
+        SysOrgEntity root = org(2L, null, "Root", "/root/", 1, 1, 0);
+        SysOrgEntity child = org(3L, 2L, "Child", "/root/3/", 2, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID)).thenReturn(scope);
+        when(orgMapper.selectAllInScope(scope)).thenReturn(List.of(root, child));
+
+        List<OrgTreeResponse> tree = service.listTree();
+
+        assertThat(tree).extracting(OrgTreeResponse::id).containsExactly("2");
+        assertThat(tree.get(0).children()).extracting(OrgTreeResponse::id).containsExactly("3");
+        verify(orgMapper).selectAllInScope(scope);
+    }
+
+    @Test
+    void treePassesOrgOnlyScopeToMapperAndReturnsCurrentOrganizationOnly() {
+        DataScopeContext scope = scope(DataScope.ORG_ONLY);
+        SysOrgEntity current = org(2L, null, "Current", "/root/", 1, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID)).thenReturn(scope);
+        when(orgMapper.selectAllInScope(scope)).thenReturn(List.of(current));
+
+        List<OrgTreeResponse> tree = service.listTree();
+
+        assertThat(tree).extracting(OrgTreeResponse::id).containsExactly("2");
+        assertThat(tree.get(0).children()).isEmpty();
+        verify(orgMapper).selectAllInScope(scope);
+    }
+
+    @Test
+    void treeMapsSelfScopeToCurrentOrganizationOnly() {
+        DataScopeContext scope = scope(DataScope.SELF);
+        SysOrgEntity current = org(2L, null, "Current", "/root/", 1, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID)).thenReturn(scope);
+        when(orgMapper.selectAllInScope(scope)).thenReturn(List.of(current));
+
+        List<OrgTreeResponse> tree = service.listTree();
+
+        assertThat(tree).extracting(OrgTreeResponse::id).containsExactly("2");
+        assertThat(tree.get(0).children()).isEmpty();
+        verify(orgMapper).selectAllInScope(scope);
+    }
+
+    @Test
+    void updateRejectsTargetOutsideDataScopeBeforeMutation() {
+        SysOrgEntity target = org(9L, null, "Outside", "/outside/", 1, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(scope(DataScope.ORG_AND_CHILDREN));
+        when(orgMapper.selectById(9L)).thenReturn(target);
+
+        assertThatThrownBy(() -> service.update(9L, new OrgUpdateRequest("Outside", null, 1, 1, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
+                });
+
+        verify(orgMapper, never()).update(any(), any(UpdateWrapper.class));
+        verify(transactionManager, never()).getTransaction(any());
+    }
+
+    @Test
+    void deleteRejectsTargetOutsideDataScopeBeforeMutation() {
+        SysOrgEntity target = org(9L, null, "Outside", "/outside/", 1, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(scope(DataScope.ORG_AND_CHILDREN));
+        when(orgMapper.selectById(9L)).thenReturn(target);
+
+        assertThatThrownBy(() -> service.delete(9L))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
+                });
+
+        verify(orgMapper, never()).deleteById(9L);
+        verify(orgMapper, never()).countActiveUsers(9L);
+    }
+
+    @Test
+    void createRejectsParentOutsideDataScopeBeforeMutation() {
+        SysOrgEntity parent = org(9L, null, "Outside parent", "/outside/", 1, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(scope(DataScope.ORG_AND_CHILDREN));
+        when(orgMapper.selectById(9L)).thenReturn(parent);
+
+        assertThatThrownBy(() -> service.create(new OrgCreateRequest("Child", "9", 2, 1, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
+                });
+
+        verify(orgMapper, never()).insert(any(SysOrgEntity.class));
+    }
+
+    @Test
+    void createAllowsParentInsideDataScope() {
+        SysOrgEntity parent = org(2L, null, "Current", "/root/", 1, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(scope(DataScope.ORG_AND_CHILDREN));
+        when(orgMapper.selectById(2L)).thenReturn(parent);
+        when(orgMapper.selectByParentId(2L)).thenReturn(List.of());
+
+        OrgDetailResponse response = service.create(new OrgCreateRequest("Child", "2", 2, 1, null));
+
+        ArgumentCaptor<SysOrgEntity> inserted = ArgumentCaptor.forClass(SysOrgEntity.class);
+        verify(orgMapper).insert(inserted.capture());
+        assertThat(inserted.getValue().getParentId()).isEqualTo(2L);
+        assertThat(inserted.getValue().getPath()).isEqualTo("/root/" + inserted.getValue().getId() + "/");
+        assertThat(response.parentId()).isEqualTo("2");
     }
 
     @Test
@@ -200,7 +351,44 @@ class SystemOrganizationServiceTest {
     }
 
     @Test
+    void updateRejectsNewParentOutsideDataScopeBeforeMutation() {
+        SysOrgEntity target = org(2L, null, "Current", "/root/", 1, 1, 0);
+        SysOrgEntity outsideParent = org(9L, null, "Outside", "/outside/", 1, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(scope(DataScope.ORG_AND_CHILDREN));
+        when(orgMapper.selectById(2L)).thenReturn(target);
+        when(orgMapper.selectById(9L)).thenReturn(outsideParent);
+
+        assertThatThrownBy(() -> service.update(2L, new OrgUpdateRequest("Current", "9", 1, 1, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
+                });
+
+        verify(orgMapper, never()).update(any(), any(UpdateWrapper.class));
+        verify(transactionManager, never()).getTransaction(any());
+    }
+
+    @Test
+    void deleteRejectsBuiltInRootOutsideDataScopeAsDataNotFound() {
+        when(dataScopeResolver.resolve(CURRENT_USER_ID)).thenReturn(scope(DataScope.ORG_ONLY));
+        when(orgMapper.selectById(1L)).thenReturn(org(1L, null, "Root", "/1/", 1, 1, 0));
+
+        assertThatThrownBy(() -> service.delete(1L))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
+                });
+
+        verify(orgMapper, never()).deleteById(1L);
+    }
+
+    @Test
     void deleteRejectsBuiltInRootOrganizationIdOne() {
+        when(orgMapper.selectById(1L)).thenReturn(org(1L, null, "Root", "/1/", 1, 1, 0));
+
         assertThatThrownBy(() -> service.delete(1L))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("Built-in root organization cannot be deleted");
@@ -360,6 +548,15 @@ class SystemOrganizationServiceTest {
             values.put(matcher.group(1), parameters.get(matcher.group(2)));
         }
         return values;
+    }
+
+    private DataScopeContext scope(DataScope dataScope) {
+        return new DataScopeContext(CURRENT_USER_ID, 2L, "/root/", dataScope);
+    }
+
+    private void currentUser(Long userId) {
+        SecurityContextHolder.getContext().setAuthentication(new MeridianAuthenticationToken(
+                new CurrentPrincipal(userId, "current"), List.of()));
     }
 
     private SysOrgEntity org(

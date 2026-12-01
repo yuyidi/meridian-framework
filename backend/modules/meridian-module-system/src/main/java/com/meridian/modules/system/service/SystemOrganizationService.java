@@ -8,14 +8,18 @@ import com.meridian.modules.system.dto.OrgTreeResponse;
 import com.meridian.modules.system.dto.OrgUpdateRequest;
 import com.meridian.modules.system.entity.SysOrgEntity;
 import com.meridian.modules.system.mapper.SysOrgMapper;
+import com.meridian.modules.system.model.DataScopeContext;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
+import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -24,15 +28,25 @@ public class SystemOrganizationService {
     private static final Long BUILT_IN_ROOT_ID = 1L;
 
     private final SysOrgMapper orgMapper;
+    private final DataScopeResolver dataScopeResolver;
+    private final DataScopeGuard dataScopeGuard;
     private final TransactionTemplate transactionTemplate;
 
-    public SystemOrganizationService(SysOrgMapper orgMapper, TransactionTemplate transactionTemplate) {
+    public SystemOrganizationService(
+            SysOrgMapper orgMapper,
+            DataScopeResolver dataScopeResolver,
+            DataScopeGuard dataScopeGuard,
+            TransactionTemplate transactionTemplate
+    ) {
         this.orgMapper = orgMapper;
+        this.dataScopeResolver = dataScopeResolver;
+        this.dataScopeGuard = dataScopeGuard;
         this.transactionTemplate = transactionTemplate;
     }
 
     public List<OrgTreeResponse> listTree() {
-        List<SysOrgEntity> organizations = orgMapper.selectAll().stream()
+        DataScopeContext scope = currentDataScope();
+        List<SysOrgEntity> organizations = orgMapper.selectAllInScope(scope).stream()
                 .sorted(Comparator
                         .comparing(SysOrgEntity::getSort, Comparator.nullsLast(Comparator.naturalOrder()))
                         .thenComparing(SysOrgEntity::getId, Comparator.nullsLast(Comparator.naturalOrder())))
@@ -57,8 +71,10 @@ public class SystemOrganizationService {
     }
 
     public OrgDetailResponse create(OrgCreateRequest request) {
+        DataScopeContext scope = currentDataScope();
         Long parentId = parseParentId(request.parentId());
         SysOrgEntity parent = requireParent(parentId);
+        dataScopeGuard.requireOrganizationInScope(scope, parent);
         requireUniqueName(request.name(), parentId, null);
 
         SysOrgEntity organization = new SysOrgEntity();
@@ -75,9 +91,12 @@ public class SystemOrganizationService {
     }
 
     public OrgDetailResponse update(Long id, OrgUpdateRequest request) {
+        DataScopeContext scope = currentDataScope();
         SysOrgEntity target = requireOrganization(id);
+        dataScopeGuard.requireOrganizationInScope(scope, target);
         Long parentId = parseParentId(request.parentId());
         SysOrgEntity parent = requireParent(parentId);
+        dataScopeGuard.requireOrganizationInScope(scope, parent);
         requireAvailableParent(target, parent);
         requireUniqueName(request.name(), parentId, id);
 
@@ -105,13 +124,15 @@ public class SystemOrganizationService {
     }
 
     public void delete(Long id) {
+        DataScopeContext scope = currentDataScope();
+        SysOrgEntity target = requireOrganization(id);
+        dataScopeGuard.requireOrganizationInScope(scope, target);
         if (Objects.equals(id, BUILT_IN_ROOT_ID)) {
             throw new BusinessException(
                     StandardErrorCode.COMMON_VALIDATION_ERROR,
                     "Built-in root organization cannot be deleted"
             );
         }
-        SysOrgEntity target = requireOrganization(id);
         boolean hasActiveChild = orgMapper.selectByParentId(id).stream()
                 .anyMatch(child -> Objects.equals(child.getStatus(), 1));
         if (hasActiveChild) {
@@ -128,6 +149,22 @@ public class SystemOrganizationService {
         }
 
         orgMapper.deleteById(id);
+    }
+
+    private DataScopeContext currentDataScope() {
+        return dataScopeResolver.resolve(currentUserId());
+    }
+
+    private Long currentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (!(authentication instanceof MeridianAuthenticationToken token) || !authentication.isAuthenticated()) {
+            throw new BusinessException(
+                    StandardErrorCode.AUTH_UNAUTHORIZED,
+                    "Authentication required",
+                    401
+            );
+        }
+        return token.getPrincipal().userId();
     }
 
     private SysOrgEntity requireOrganization(Long id) {

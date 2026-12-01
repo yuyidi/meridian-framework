@@ -2,6 +2,8 @@ package com.meridian.modules.system.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.meridian.modules.system.entity.SysOrgEntity;
+import com.meridian.modules.system.model.DataScopeContext;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
@@ -26,6 +28,25 @@ public interface SysOrgMapper extends BaseMapper<SysOrgEntity> {
             ORDER BY sort, id
             """)
     List<SysOrgEntity> selectAll();
+
+    @Select("""
+            <script>
+            SELECT o.*
+            FROM sys_org o
+            WHERE o.deleted = 0
+            <if test="scope.scope.name() == 'ORG_AND_CHILDREN'">
+              AND o.path LIKE CONCAT(#{scope.orgPath}, '%')
+            </if>
+            <if test="scope.scope.name() == 'ORG_ONLY'">
+              AND o.id = #{scope.orgId}
+            </if>
+            <if test="scope.scope.name() == 'SELF'">
+              AND o.id = #{scope.orgId}
+            </if>
+            ORDER BY o.sort, o.id
+            </script>
+            """)
+    List<SysOrgEntity> selectAllInScope(@Param("scope") DataScopeContext scope);
 
     @Select("SELECT * FROM sys_org WHERE parent_id = #{parentId} AND deleted = 0")
     List<SysOrgEntity> selectByParentId(Long parentId);
