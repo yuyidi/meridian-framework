@@ -17,12 +17,6 @@ import type {
   RoleSummaryResponse,
   RoleUpdateRequest,
 } from '@/api/system/types';
-import AForm from '@arco-design/web-vue/es/form';
-import AFormItem from '@arco-design/web-vue/es/form/form-item';
-import AOption from '@arco-design/web-vue/es/select/option';
-import ASelect from '@arco-design/web-vue/es/select';
-import '@arco-design/web-vue/es/form/style/css.js';
-import '@arco-design/web-vue/es/select/style/css.js';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import ConfirmDialog from '@/components/business/ConfirmDialog.vue';
@@ -420,11 +414,7 @@ onMounted(async () => {
       @close="roleFormOpen = false"
       @submit="submitRoleForm"
     >
-      <a-form
-        :model="roleForm"
-        layout="vertical"
-        class="space-y-4"
-      >
+      <div class="space-y-4">
         <p
           v-if="roleError"
           data-testid="role-error"
@@ -432,49 +422,53 @@ onMounted(async () => {
           class="rounded-[var(--radius-control)] border border-[var(--color-danger)] bg-[var(--color-danger-subtle)] px-4 py-3 text-sm text-[var(--color-danger)]"
         >{{ roleError }}</p>
 
-        <a-form-item field="name" label="角色名称" required>
+        <label class="block space-y-1.5">
+          <span class="text-sm text-text-secondary">角色名称</span>
           <Input
             v-model="roleForm.name"
             data-testid="role-name"
             required
             placeholder="请输入角色名称"
           />
-        </a-form-item>
+        </label>
 
-        <a-form-item v-if="roleFormMode === 'create'" field="code" label="角色编码" required>
+        <label v-if="roleFormMode === 'create'" class="block space-y-1.5">
+          <span class="text-sm text-text-secondary">角色编码</span>
           <Input
             v-model="roleForm.code"
             data-testid="role-code"
             required
             placeholder="例如 OPERATOR"
           />
-        </a-form-item>
+        </label>
 
-        <a-form-item field="description" label="描述">
+        <label class="block space-y-1.5">
+          <span class="text-sm text-text-secondary">描述</span>
           <Input
             v-model="roleForm.description"
             data-testid="role-description"
             placeholder="选填"
           />
-        </a-form-item>
+        </label>
 
-        <a-form-item field="dataScope" label="数据范围" required>
-          <a-select
+        <label class="block space-y-1.5">
+          <span class="text-sm text-text-secondary">数据范围</span>
+          <select
             v-model="roleForm.dataScope"
             data-testid="role-data-scope"
-            placeholder="请选择数据范围"
+            required
+            class="h-9 w-full rounded-[var(--radius-control)] border border-border-default bg-surface-raised px-3 text-sm text-text-primary outline-none focus:ring-2 focus:ring-[var(--color-border-focus)]"
           >
-            <a-option
+            <option
               v-for="dataScope in ROLE_DATA_SCOPES"
               :key="dataScope"
               :value="dataScope"
-              :label="ROLE_DATA_SCOPE_LABELS[dataScope]"
-              :data-testid="`data-scope-option-${dataScope}`"
-            >{{ ROLE_DATA_SCOPE_LABELS[dataScope] }}</a-option>
-          </a-select>
-        </a-form-item>
+            >{{ ROLE_DATA_SCOPE_LABELS[dataScope] }}</option>
+          </select>
+        </label>
 
-        <a-form-item field="status" label="状态">
+        <label class="block space-y-1.5">
+          <span class="text-sm text-text-secondary">状态</span>
           <select
             v-model="roleForm.status"
             class="h-9 w-full rounded-[var(--radius-control)] border border-border-default bg-surface-raised px-3 text-sm text-text-primary outline-none focus:ring-2 focus:ring-[var(--color-border-focus)]"
@@ -482,8 +476,8 @@ onMounted(async () => {
             <option :value="1">启用</option>
             <option :value="0">禁用</option>
           </select>
-        </a-form-item>
-      </a-form>
+        </label>
+      </div>
     </FormDrawer>
 
     <FormDrawer

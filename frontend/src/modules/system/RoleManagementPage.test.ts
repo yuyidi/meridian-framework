@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { afterEach, beforeEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { defineComponent, nextTick } from 'vue';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent } from 'vue';
 import RoleManagementPage from './RoleManagementPage.vue';
 import { usePermissionStore } from '@/stores/permission-store';
 import {
@@ -32,18 +32,6 @@ vi.mock('@/api/system/menu', () => ({
   loadMenus: vi.fn(),
 }));
 
-beforeAll(() => {
-  window.matchMedia ??= vi.fn().mockImplementation((query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  }));
-});
 const roles: RoleSummaryResponse[] = [
   { id: '2', name: '普通用户', code: 'USER', status: 1, dataScope: 'SELF' },
   { id: '30', name: '运营', code: 'OPERATOR', status: 1, dataScope: 'ORG_ONLY' },
@@ -165,36 +153,19 @@ async function mountLoadedRolePage() {
 
 function selectedDataScopeLabel(wrapper: VueWrapper): string {
   const field = wrapper.find('[data-testid="role-data-scope"]');
-  if (!field.exists()) {
+  if (!field.exists() || !(field.element instanceof HTMLSelectElement)) {
     return '';
   }
 
-  if (field.element instanceof HTMLSelectElement) {
-    return field.element.selectedOptions[0]?.textContent?.trim() ?? '';
-  }
-
-  return field.text().trim();
-}
-
-async function openDataScopeOptions(wrapper: VueWrapper) {
-  await wrapper.find('[data-testid="role-data-scope"]').trigger('click');
-  await nextTick();
+  return field.element.selectedOptions[0]?.textContent?.trim() ?? '';
 }
 
 async function selectDataScope(wrapper: VueWrapper, value: string) {
-  await openDataScopeOptions(wrapper);
-  const option = document.querySelector(`[data-testid="data-scope-option-${value}"]`);
-  expect(option).not.toBeNull();
-  option?.dispatchEvent(new Event('click', { bubbles: true }));
-  await nextTick();
+  await wrapper.find('[data-testid="role-data-scope"]').setValue(value);
   await flushPromises();
 }
 
 describe('RoleManagementPage', () => {
-  afterEach(() => {
-    document.body.innerHTML = '';
-  });
-
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.mocked(loadRoles).mockReset();
@@ -296,17 +267,28 @@ describe('RoleManagementPage', () => {
     });
   });
 
-  it('renders only the four approved data scope options', async () => {
+  it('renders exactly the four approved native data scope options', async () => {
     const wrapper = await mountLoadedRolePage();
 
     await wrapper.find('[data-testid="create-role"]').trigger('click');
-    await openDataScopeOptions(wrapper);
 
-    const optionValues = Array.from(
-      document.querySelectorAll('[data-testid^="data-scope-option-"]'),
-    ).map((option) => option.getAttribute('data-testid')?.replace('data-scope-option-', ''));
-    expect(optionValues).toEqual(['ALL', 'ORG_AND_CHILDREN', 'ORG_ONLY', 'SELF']);
-    expect(document.body.textContent).not.toContain('CUSTOM_ORG');
+    const form = wrapper.find('[data-testid="role-form"]');
+    expect(form.find('form').exists()).toBe(false);
+
+    const field = wrapper.find('[data-testid="role-data-scope"]');
+    expect(field.element).toBeInstanceOf(HTMLSelectElement);
+
+    const options = field.findAll('option');
+    expect(options.map((option) => ({
+      value: (option.element as HTMLOptionElement).value,
+      label: option.text(),
+    }))).toEqual([
+      { value: 'ALL', label: '全部数据' },
+      { value: 'ORG_AND_CHILDREN', label: '本组织及下级组织' },
+      { value: 'ORG_ONLY', label: '仅本组织' },
+      { value: 'SELF', label: '仅本人数据' },
+    ]);
+    expect(options.map((option) => option.text())).not.toContain('CUSTOM_ORG');
   });
 
   it('validates role code format before create', async () => {
