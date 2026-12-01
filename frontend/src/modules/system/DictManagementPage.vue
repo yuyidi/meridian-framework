@@ -70,6 +70,9 @@ const itemTotal = ref(0);
 const itemSearchKeyword = ref('');
 const itemStatusFilter = ref<number | null>(null);
 
+let typeRequestGeneration = 0;
+let itemRequestGeneration = 0;
+
 const typeFormOpen = ref(false);
 const typeFormMode = ref<'create' | 'edit'>('create');
 const editingTypeId = ref<string | null>(null);
@@ -161,6 +164,7 @@ function nullIfEmpty(value: string): string | null {
 }
 
 async function refreshTypes(): Promise<void> {
+  const requestGeneration = ++typeRequestGeneration;
   typeLoading.value = true;
   typeError.value = null;
 
@@ -173,16 +177,24 @@ async function refreshTypes(): Promise<void> {
         : {}),
       ...(typeStatusFilter.value === null ? {} : { status: typeStatusFilter.value }),
     });
+    if (requestGeneration !== typeRequestGeneration) {
+      return;
+    }
     types.value = result.records;
     typeTotal.value = result.total;
     typePage.value = result.page;
     typeSize.value = result.size;
   } catch (error) {
+    if (requestGeneration !== typeRequestGeneration) {
+      return;
+    }
     types.value = [];
     typeTotal.value = 0;
     typeError.value = requestError(error, '无法加载字典类型列表');
   } finally {
-    typeLoading.value = false;
+    if (requestGeneration === typeRequestGeneration) {
+      typeLoading.value = false;
+    }
   }
 }
 
@@ -191,6 +203,7 @@ async function refreshItems(): Promise<void> {
     return;
   }
 
+  const requestGeneration = ++itemRequestGeneration;
   itemLoading.value = true;
   itemError.value = null;
 
@@ -206,16 +219,24 @@ async function refreshItems(): Promise<void> {
         ...(itemStatusFilter.value === null ? {} : { status: itemStatusFilter.value }),
       },
     );
+    if (requestGeneration !== itemRequestGeneration) {
+      return;
+    }
     items.value = result.records;
     itemTotal.value = result.total;
     itemPage.value = result.page;
     itemSize.value = result.size;
   } catch (error) {
+    if (requestGeneration !== itemRequestGeneration) {
+      return;
+    }
     items.value = [];
     itemTotal.value = 0;
     itemError.value = requestError(error, '无法加载字典项列表');
   } finally {
-    itemLoading.value = false;
+    if (requestGeneration === itemRequestGeneration) {
+      itemLoading.value = false;
+    }
   }
 }
 
@@ -530,14 +551,6 @@ onMounted(() => {
               <option :value="1">启用</option>
               <option :value="0">禁用</option>
             </select>
-          </template>
-          <template #action>
-            <Button
-              v-if="canCreateType"
-              type="button"
-              data-testid="create-type"
-              @click="openCreateType"
-            >创建类型</Button>
           </template>
         </DataToolbar>
 

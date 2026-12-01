@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import DataTable from '@/components/business/DataTable.vue';
+import DataToolbar from '@/components/business/DataToolbar.vue';
 import PageHeader from '@/components/business/PageHeader.vue';
 import PaginationBar from '@/components/business/PaginationBar.vue';
 import StateMessage from '@/components/business/StateMessage.vue';
@@ -18,7 +19,7 @@ import {
   updateDictItem,
   updateDictType,
 } from '@/api/system/dict';
-import type { DictItemResponse, DictTypeResponse } from '@/api/system/types';
+import type { DictItemResponse, DictTypeResponse, PageResult } from '@/api/system/types';
 import { usePermissionStore } from '@/stores/permission-store';
 import DictManagementPage from './DictManagementPage.vue';
 
@@ -44,6 +45,16 @@ const dictType: DictTypeResponse = {
   createdAt: '2026-11-25T10:00:00',
 };
 
+const secondDictType: DictTypeResponse = {
+  id: '11',
+  code: 'user-status',
+  name: '用户状态',
+  status: 1,
+  remark: 'User status options',
+  itemCount: 1,
+  createdAt: '2026-11-25T11:00:00',
+};
+
 const dictItem: DictItemResponse = {
   id: '20',
   typeId: '10',
@@ -53,6 +64,27 @@ const dictItem: DictItemResponse = {
   status: 1,
   remark: 'Male option',
 };
+
+const secondDictItem: DictItemResponse = {
+  id: '21',
+  typeId: '11',
+  label: '女',
+  value: 'FEMALE',
+  sort: 1,
+  status: 1,
+  remark: 'Female option',
+};
+
+function createDeferredPage<T>(): {
+  promise: Promise<PageResult<T>>;
+  resolve: (value: PageResult<T>) => void;
+} {
+  let resolve!: (value: PageResult<T>) => void;
+  const promise = new Promise<PageResult<T>>((resolvePage) => {
+    resolve = resolvePage;
+  });
+  return { promise, resolve };
+}
 
 const FormDrawerStub = defineComponent({
   props: {
@@ -179,6 +211,73 @@ describe('DictManagementPage', () => {
     expect(wrapper.text()).toContain('性别');
     expect(wrapper.text()).toContain('2');
     expect(wrapper.find('[data-state="enabled"]').exists()).toBe(true);
+  });
+
+  it('ignores stale dictionary type responses', async () => {
+    const staleTypePage = createDeferredPage<DictTypeResponse>();
+    const latestTypePage = createDeferredPage<DictTypeResponse>();
+    vi.mocked(loadDictTypes)
+      .mockImplementationOnce(() => staleTypePage.promise)
+      .mockImplementationOnce(() => latestTypePage.promise);
+
+    const wrapper = mountDictPage();
+    await wrapper.find('input[type="search"]').setValue('user');
+    await wrapper.find('form[role="search"]').trigger('submit');
+
+    latestTypePage.resolve({
+      records: [secondDictType],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    await flushPromises();
+    staleTypePage.resolve({
+      records: [dictType],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('用户状态');
+    expect(wrapper.text()).not.toContain('性别');
+  });
+
+  it('ignores stale item responses after selecting another type', async () => {
+    const staleItemPage = createDeferredPage<DictItemResponse>();
+    const latestItemPage = createDeferredPage<DictItemResponse>();
+    vi.mocked(loadDictTypes).mockResolvedValue({
+      records: [dictType, secondDictType],
+      total: 2,
+      page: 1,
+      size: 20,
+    });
+    vi.mocked(loadDictItems).mockImplementation((typeId: string) =>
+      typeId === '10' ? staleItemPage.promise : latestItemPage.promise,
+    );
+
+    const wrapper = await mountLoadedDictPage();
+    await wrapper.find('[data-testid="select-type-10"]').trigger('click');
+    await wrapper.find('[data-testid="select-type-11"]').trigger('click');
+
+    latestItemPage.resolve({
+      records: [secondDictItem],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    await flushPromises();
+    staleItemPage.resolve({
+      records: [dictItem],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('用户状态');
+    expect(wrapper.text()).toContain('女');
+    expect(wrapper.text()).not.toContain('男');
   });
 
   it('updates the type request when searching', async () => {
@@ -424,9 +523,11 @@ describe('DictManagementPage', () => {
     const wrapper = await mountLoadedDictPage();
 
     expect(wrapper.findComponent(PageHeader).exists()).toBe(true);
+    expect(wrapper.findAllComponents(DataToolbar)).toHaveLength(2);
     expect(wrapper.findAll('form[role="search"]')).toHaveLength(2);
     expect(wrapper.findComponent(StatusBadge).exists()).toBe(true);
     expect(wrapper.findComponent(StateMessage).exists()).toBe(true);
+    expect(wrapper.findAll('[data-testid="create-type"]')).toHaveLength(1);
 
     await wrapper.find('[data-testid="select-type-10"]').trigger('click');
     await flushPromises();
@@ -434,9 +535,11 @@ describe('DictManagementPage', () => {
     expect(wrapper.findAllComponents(PaginationBar)).toHaveLength(2);
 
     await wrapper.find('[data-testid="create-type"]').trigger('click');
+    expect(wrapper.findComponent(FormDrawerStub).exists()).toBe(true);
     expect(wrapper.find('[data-testid="form-drawer"]').exists()).toBe(true);
 
     await wrapper.find('[data-testid="delete-type-10"]').trigger('click');
+    expect(wrapper.findComponent(ConfirmDialogStub).exists()).toBe(true);
     expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(true);
   });
 });
