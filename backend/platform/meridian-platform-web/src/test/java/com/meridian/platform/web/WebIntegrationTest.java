@@ -62,6 +62,16 @@ class WebIntegrationTest {
         }
 
         @Test
+        void unreadableJsonReturnsUnifiedValidationError() throws Exception {
+            mockMvc.perform(post("/test/errors/validation")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"name\":"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_0002"))
+                .andExpect(jsonPath("$.message").value("Request body is not readable"));
+        }
+
+        @Test
         void missingRouteReturnsUnifiedNotFoundResponse() throws Exception {
             mockMvc.perform(post("/test/errors/not-present"))
                 .andExpect(status().isNotFound())

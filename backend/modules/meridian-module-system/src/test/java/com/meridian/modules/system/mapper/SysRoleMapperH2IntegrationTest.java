@@ -28,7 +28,7 @@ class SysRoleMapperH2IntegrationTest {
         MapperFixture fixture = createFixture();
         SystemRoleAdminService service = fixture.service();
 
-        service.create(new RoleCreateRequest("Manager", "MANAGER", "Operations lead", 1));
+        service.create(new RoleCreateRequest("Manager", "MANAGER", "Operations lead", 1, null));
         Long roleId = fixture.firstRoleId();
         service.delete(roleId);
 
@@ -46,7 +46,7 @@ class SysRoleMapperH2IntegrationTest {
             }
         }
 
-        service.create(new RoleCreateRequest("New Manager", "MANAGER", null, 1));
+        service.create(new RoleCreateRequest("New Manager", "MANAGER", null, 1, null));
         assertThat(fixture.roleMapper().selectList(null))
                 .extracting(SysRoleEntity::getCode)
                 .containsExactly("MANAGER");
@@ -57,10 +57,10 @@ class SysRoleMapperH2IntegrationTest {
         MapperFixture fixture = createFixture();
         SystemRoleAdminService service = fixture.service();
 
-        service.create(new RoleCreateRequest("Manager", "MANAGER", "Old description", 1));
+        service.create(new RoleCreateRequest("Manager", "MANAGER", "Old description", 1, null));
         Long roleId = fixture.firstRoleId();
 
-        service.update(roleId, new RoleUpdateRequest("Renamed Manager", null, 1));
+        service.update(roleId, new RoleUpdateRequest("Renamed Manager", null, 1, null));
 
         try (Connection connection = fixture.dataSource().getConnection();
                 PreparedStatement query = connection.prepareStatement(
@@ -82,7 +82,7 @@ class SysRoleMapperH2IntegrationTest {
         MapperFixture fixture = createFixture();
         SystemRoleAdminService service = fixture.service();
 
-        service.create(new RoleCreateRequest("Manager", "MANAGER", null, 1));
+        service.create(new RoleCreateRequest("Manager", "MANAGER", null, 1, null));
         Long roleId = fixture.firstRoleId();
         fixture.insertMenuLink(roleId, 100L);
         fixture.insertMenuLink(roleId, 101L);

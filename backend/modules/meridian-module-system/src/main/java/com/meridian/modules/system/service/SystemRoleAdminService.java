@@ -8,9 +8,11 @@ import com.meridian.modules.system.dto.RoleDetailResponse;
 import com.meridian.modules.system.dto.RoleUpdateRequest;
 import com.meridian.modules.system.entity.SysRoleEntity;
 import com.meridian.modules.system.mapper.SysRoleMapper;
+import com.meridian.modules.system.model.DataScope;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -22,6 +24,8 @@ public class SystemRoleAdminService {
 
     static final Set<String> BUILT_IN_ROLE_CODES = Set.of("SUPER_ADMIN", "SYSTEM_ADMIN", "USER");
     private static final String SUPER_ADMIN_ROLE_CODE = "SUPER_ADMIN";
+    private static final Set<DataScope> SUPPORTED_DATA_SCOPES = EnumSet.of(
+            DataScope.ALL, DataScope.ORG_AND_CHILDREN, DataScope.ORG_ONLY, DataScope.SELF);
     private static final int MAX_CODE_LENGTH = 64;
 
     private final SysRoleMapper roleMapper;
@@ -53,6 +57,8 @@ public class SystemRoleAdminService {
         role.setCode(request.code());
         role.setDescription(request.description());
         role.setStatus(request.status());
+        DataScope dataScope = resolveDataScope(request.dataScope());
+        role.setDataScope(dataScope.getCode());
         role.setCreatedAt(LocalDateTime.now());
         role.setDeleted(0);
         roleMapper.insert(role);
@@ -79,11 +85,14 @@ public class SystemRoleAdminService {
         role.setName(request.name());
         role.setDescription(request.description());
         role.setStatus(request.status());
+        DataScope dataScope = resolveDataScope(request.dataScope());
+        role.setDataScope(dataScope.getCode());
         UpdateWrapper<SysRoleEntity> changes = new UpdateWrapper<SysRoleEntity>()
                 .eq("id", id)
                 .set("name", request.name())
                 .set("description", request.description())
-                .set("status", request.status());
+                .set("status", request.status())
+                .set("data_scope", dataScope.getCode());
         roleMapper.update(null, changes);
         return toDetailResponse(role);
     }
@@ -143,7 +152,32 @@ public class SystemRoleAdminService {
                 role.getCode(),
                 role.getDescription(),
                 role.getStatus(),
+                toDataScope(role.getDataScope()),
                 role.getCreatedAt()
         );
+    }
+
+    private DataScope toDataScope(Integer dataScope) {
+        try {
+            return DataScope.fromCode(dataScope);
+        } catch (IllegalArgumentException exception) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    exception.getMessage()
+            );
+        }
+    }
+
+    private DataScope resolveDataScope(DataScope dataScope) {
+        if (dataScope == null) {
+            return DataScope.SELF;
+        }
+        if (!SUPPORTED_DATA_SCOPES.contains(dataScope)) {
+            throw new BusinessException(
+                    StandardErrorCode.COMMON_VALIDATION_ERROR,
+                    "Role data scope must be ALL, ORG_AND_CHILDREN, ORG_ONLY, or SELF"
+            );
+        }
+        return dataScope;
     }
 }

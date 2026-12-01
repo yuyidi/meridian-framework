@@ -16,6 +16,7 @@ import com.meridian.modules.system.dto.RoleDetailResponse;
 import com.meridian.modules.system.dto.RoleUpdateRequest;
 import com.meridian.modules.system.entity.SysRoleEntity;
 import com.meridian.modules.system.mapper.SysRoleMapper;
+import com.meridian.modules.system.model.DataScope;
 import com.meridian.modules.system.web.RoleController;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
@@ -70,8 +71,8 @@ class SystemRoleAdminServiceTest {
         List<RoleDetailResponse> roles = service.listRoles();
 
         assertThat(roles).containsExactly(
-                new RoleDetailResponse("30", "Administrator", "SUPER_ADMIN", null, 1, CREATED_AT),
-                new RoleDetailResponse("31", "Disabled Role", "DISABLED_ROLE", null, 0, CREATED_AT)
+                new RoleDetailResponse("30", "Administrator", "SUPER_ADMIN", null, 1, DataScope.SELF, CREATED_AT),
+                new RoleDetailResponse("31", "Disabled Role", "DISABLED_ROLE", null, 0, DataScope.SELF, CREATED_AT)
         );
     }
 
@@ -80,7 +81,7 @@ class SystemRoleAdminServiceTest {
         when(roleMapper.countDuplicateCode("OPERATOR", null)).thenReturn(0L);
 
         RoleDetailResponse response = service.create(new RoleCreateRequest(
-                "Operator", "OPERATOR", "Runs operations", 1));
+                "Operator", "OPERATOR", "Runs operations", 1, null));
 
         ArgumentCaptor<SysRoleEntity> captor = ArgumentCaptor.forClass(SysRoleEntity.class);
         verify(roleMapper).insert(captor.capture());
@@ -100,10 +101,103 @@ class SystemRoleAdminServiceTest {
     }
 
     @Test
+    void listRolesIncludesDataScope() {
+        when(roleMapper.selectList(any())).thenReturn(List.of(
+                role(ROLE_ID, "Administrator", "SUPER_ADMIN", 1, DataScope.ALL)
+        ));
+
+        List<RoleDetailResponse> roles = service.listRoles();
+
+        assertThat(roles).hasSize(1);
+        assertThat(roles.get(0).dataScope()).isEqualTo(DataScope.ALL);
+    }
+
+    @Test
+    void createStoresSelectedDataScope() {
+        when(roleMapper.countDuplicateCode("OPERATOR", null)).thenReturn(0L);
+
+        RoleDetailResponse response = service.create(new RoleCreateRequest(
+                "Operator", "OPERATOR", "Runs operations", 1, DataScope.ORG_AND_CHILDREN));
+
+        ArgumentCaptor<SysRoleEntity> captor = ArgumentCaptor.forClass(SysRoleEntity.class);
+        verify(roleMapper).insert(captor.capture());
+        assertThat(captor.getValue().getDataScope()).isEqualTo(2);
+        assertThat(response.dataScope()).isEqualTo(DataScope.ORG_AND_CHILDREN);
+    }
+
+    @Test
+    void createDefaultsOmittedDataScopeToSelf() {
+        when(roleMapper.countDuplicateCode("OPERATOR", null)).thenReturn(0L);
+
+        RoleDetailResponse response = service.create(new RoleCreateRequest(
+                "Operator", "OPERATOR", "Runs operations", 1, null));
+
+        ArgumentCaptor<SysRoleEntity> captor = ArgumentCaptor.forClass(SysRoleEntity.class);
+        verify(roleMapper).insert(captor.capture());
+        assertThat(captor.getValue().getDataScope()).isEqualTo(4);
+        assertThat(response.dataScope()).isEqualTo(DataScope.SELF);
+    }
+
+    @Test
+    void updateChangesSelectedDataScope() {
+        SysRoleEntity existing = role(ROLE_ID, "Manager", "MANAGER", 1);
+        existing.setDataScope(3);
+        when(roleMapper.selectById(ROLE_ID)).thenReturn(existing);
+        when(roleMapper.countActiveAssignedUsers(ROLE_ID)).thenReturn(0L);
+
+        RoleDetailResponse response = service.update(ROLE_ID, new RoleUpdateRequest(
+                "Manager", "Operations", 1, DataScope.ORG_AND_CHILDREN));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<UpdateWrapper<SysRoleEntity>> wrapperCaptor =
+                ArgumentCaptor.forClass((Class) UpdateWrapper.class);
+        verify(roleMapper).update(isNull(), wrapperCaptor.capture());
+        UpdateWrapper<SysRoleEntity> wrapper = wrapperCaptor.getValue();
+        assertThat(wrapper.getSqlSet()).contains("data_scope=#{ew.paramNameValuePairs.");
+        assertThat(wrapper.getParamNameValuePairs()).containsValue(2);
+        assertThat(existing.getDataScope()).isEqualTo(2);
+        assertThat(response.dataScope()).isEqualTo(DataScope.ORG_AND_CHILDREN);
+    }
+
+    @Test
+    void updateDefaultsOmittedDataScopeToSelf() {
+        SysRoleEntity existing = role(ROLE_ID, "Manager", "MANAGER", 1);
+        existing.setDataScope(3);
+        when(roleMapper.selectById(ROLE_ID)).thenReturn(existing);
+        when(roleMapper.countActiveAssignedUsers(ROLE_ID)).thenReturn(0L);
+
+        RoleDetailResponse response = service.update(ROLE_ID, new RoleUpdateRequest(
+                "Manager", "Operations", 1, null));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<UpdateWrapper<SysRoleEntity>> wrapperCaptor =
+                ArgumentCaptor.forClass((Class) UpdateWrapper.class);
+        verify(roleMapper).update(isNull(), wrapperCaptor.capture());
+        UpdateWrapper<SysRoleEntity> wrapper = wrapperCaptor.getValue();
+        assertThat(wrapper.getSqlSet()).contains("data_scope=#{ew.paramNameValuePairs.");
+        assertThat(wrapper.getParamNameValuePairs()).containsValue(4);
+        assertThat(existing.getDataScope()).isEqualTo(4);
+        assertThat(response.dataScope()).isEqualTo(DataScope.SELF);
+    }
+
+    @Test
+    void invalidStoredDataScopeIsRejectedWithCommonValidationError() {
+        SysRoleEntity invalid = role(ROLE_ID, "Manager", "MANAGER", 1);
+        invalid.setDataScope(99);
+        when(roleMapper.selectList(any())).thenReturn(List.of(invalid));
+
+        assertThatThrownBy(service::listRoles)
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getMessage()).contains("Unknown data scope code: 99");
+                });
+    }
+
+    @Test
     void createValidatesUniqueRoleCode() {
         when(roleMapper.countDuplicateCode("OPERATOR", null)).thenReturn(1L);
 
-        assertThatThrownBy(() -> service.create(new RoleCreateRequest("Operator", "OPERATOR", null, 1)))
+        assertThatThrownBy(() -> service.create(new RoleCreateRequest("Operator", "OPERATOR", null, 1, null)))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
                     assertThat(exception.getStatus()).isEqualTo(400);
@@ -131,7 +225,7 @@ class SystemRoleAdminServiceTest {
                     "O".repeat(65)
             );
             for (String code : invalidCodes) {
-                RoleCreateRequest request = new RoleCreateRequest("Operator", code, null, 1);
+                RoleCreateRequest request = new RoleCreateRequest("Operator", code, null, 1, null);
                 assertThat(validator.validate(request))
                         .as("code %s must be rejected", code)
                         .anySatisfy(violation -> {
@@ -140,9 +234,9 @@ class SystemRoleAdminServiceTest {
                         });
             }
 
-            assertThat(validator.validate(new RoleCreateRequest("Operator", "O".repeat(64), null, 1)))
+            assertThat(validator.validate(new RoleCreateRequest("Operator", "O".repeat(64), null, 1, null)))
                     .isEmpty();
-            assertThat(validator.validate(new RoleCreateRequest("Operator", "A_1", null, 1)))
+            assertThat(validator.validate(new RoleCreateRequest("Operator", "A_1", null, 1, null)))
                     .isEmpty();
         }
     }
@@ -154,7 +248,7 @@ class SystemRoleAdminServiceTest {
         when(roleMapper.countActiveAssignedUsers(ROLE_ID)).thenReturn(0L);
 
         RoleDetailResponse response = service.update(ROLE_ID,
-                new RoleUpdateRequest("New Name", "Updated description", 0));
+                new RoleUpdateRequest("New Name", "Updated description", 0, null));
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<UpdateWrapper<SysRoleEntity>> wrapperCaptor =
@@ -189,7 +283,7 @@ class SystemRoleAdminServiceTest {
         when(roleMapper.selectById(ROLE_ID)).thenReturn(existing);
         when(roleMapper.countActiveAssignedUsers(ROLE_ID)).thenReturn(0L);
 
-        service.update(ROLE_ID, new RoleUpdateRequest("Cleared name", null, 1));
+        service.update(ROLE_ID, new RoleUpdateRequest("Cleared name", null, 1, null));
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<UpdateWrapper<SysRoleEntity>> wrapperCaptor =
@@ -208,7 +302,7 @@ class SystemRoleAdminServiceTest {
         when(roleMapper.countActiveAssignedUsers(ROLE_ID)).thenReturn(2L);
 
         assertThatThrownBy(() -> service.update(ROLE_ID,
-                new RoleUpdateRequest("Manager", null, 0)))
+                new RoleUpdateRequest("Manager", null, 0, null)))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR))
                 .hasMessageContaining("assigned to active users");
@@ -222,7 +316,7 @@ class SystemRoleAdminServiceTest {
         when(roleMapper.selectById(ROLE_ID)).thenReturn(superAdmin);
         when(roleMapper.countActiveAssignedUsers(ROLE_ID)).thenReturn(0L);
 
-        assertThatThrownBy(() -> service.update(ROLE_ID, new RoleUpdateRequest("Renamed", null, 1)))
+        assertThatThrownBy(() -> service.update(ROLE_ID, new RoleUpdateRequest("Renamed", null, 1, null)))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR))
                 .hasMessageContaining("SUPER_ADMIN");
@@ -315,15 +409,21 @@ class SystemRoleAdminServiceTest {
     }
 
     private RoleCreateRequest validCreateRequest() {
-        return new RoleCreateRequest("Operator", "OPERATOR", "Runs operations", 1);
+        return new RoleCreateRequest("Operator", "OPERATOR", "Runs operations", 1, null);
     }
 
     private SysRoleEntity role(Long id, String name, String code, Integer status) {
+        return role(id, name, code, status, DataScope.SELF);
+    }
+
+    private SysRoleEntity role(
+            Long id, String name, String code, Integer status, DataScope dataScope) {
         SysRoleEntity entity = new SysRoleEntity();
         entity.setId(id);
         entity.setName(name);
         entity.setCode(code);
         entity.setStatus(status);
+        entity.setDataScope(dataScope.getCode());
         entity.setDeleted(0);
         entity.setCreatedAt(CREATED_AT);
         return entity;

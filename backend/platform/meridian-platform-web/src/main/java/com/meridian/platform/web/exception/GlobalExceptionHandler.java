@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -34,6 +35,19 @@ public class GlobalExceptionHandler {
             .body(Result.failure(
                 StandardErrorCode.COMMON_VALIDATION_ERROR,
                 "Request validation failed",
+                traceId(request)
+            ));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Result<Void>> handleUnreadableBody(
+        HttpMessageNotReadableException ex,
+        HttpServletRequest request
+    ) {
+        return ResponseEntity.badRequest()
+            .body(Result.failure(
+                StandardErrorCode.COMMON_VALIDATION_ERROR,
+                "Request body is not readable",
                 traceId(request)
             ));
     }
