@@ -19,6 +19,7 @@ import OrganizationManagementPage from '@/modules/system/OrganizationManagementP
 import ConfigPage from '@/modules/system/ConfigPage.vue';
 import LoginLogPage from '@/modules/system/LoginLogPage.vue';
 import OperationLogPage from '@/modules/system/OperationLogPage.vue';
+import DictManagementPage from '@/modules/system/DictManagementPage.vue';
 import ForbiddenPage from '@/pages/ForbiddenPage.vue';
 import NotFoundPage from '@/pages/NotFoundPage.vue';
 import {
@@ -287,11 +288,14 @@ describe('router auth guard', () => {
     expect(authorizationComponentMap.get('system/configs/index')).toBe(ConfigPage);
     expect(authorizationComponentMap.get('system/login-logs/index')).toBe(LoginLogPage);
     expect(authorizationComponentMap.get('system/operation-logs/index')).toBe(OperationLogPage);
+    expect(authorizationComponentMap.get('system/dicts/index')).toBe(DictManagementPage);
     expect(resolveAuthorizationComponent('system/configs/index')).toBe(ConfigPage);
     expect(resolveAuthorizationComponent('system/login-logs/index')).toBe(LoginLogPage);
     expect(resolveAuthorizationComponent('system/operation-logs/index')).toBe(OperationLogPage);
     expect(resolveAuthorizationComponent('profile/index')).toBe(ProfilePage);
+    expect(resolveAuthorizationComponent('system/dicts/index')).toBe(DictManagementPage);
     expect(knownAuthorizationRoutePaths.has('/system/configs')).toBe(true);
+    expect(knownAuthorizationRoutePaths.has('/system/dicts')).toBe(true);
     expect(knownAuthorizationRoutePaths.has('/system/login-logs')).toBe(true);
     expect(knownAuthorizationRoutePaths.has('/system/operation-logs')).toBe(true);
     expect(resolveAuthorizationComponent('UnknownPage')).toBe(WorkbenchPage);
