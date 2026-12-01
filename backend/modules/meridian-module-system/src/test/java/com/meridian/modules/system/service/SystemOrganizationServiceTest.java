@@ -351,6 +351,99 @@ class SystemOrganizationServiceTest {
     }
 
     @Test
+    void updateAllowsOrgAndChildrenCurrentOrganizationWithUnchangedParent() {
+        SysOrgEntity target = org(2L, 1L, "Current", "/root/2/", 1, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(scope(DataScope.ORG_AND_CHILDREN));
+        when(orgMapper.selectById(2L)).thenReturn(target);
+        when(orgMapper.selectByParentId(1L)).thenReturn(List.of());
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+
+        OrgDetailResponse response = service.update(
+                2L, new OrgUpdateRequest("Updated current", "1", 3, 1, "Unchanged parent"));
+
+        ArgumentCaptor<UpdateWrapper<SysOrgEntity>> update = wrapperCaptor();
+        verify(orgMapper).update(Mockito.isNull(), update.capture());
+        Map<String, Object> values = setColumnValues(
+                update.getValue().getSqlSet(), update.getValue().getParamNameValuePairs());
+        assertThat(values)
+                .containsEntry("parent_id", 1L)
+                .containsEntry("name", "Updated current")
+                .containsEntry("path", "/root/2/");
+        assertThat(response.parentId()).isEqualTo("1");
+        assertThat(response.path()).isEqualTo("/root/2/");
+        verify(orgMapper, never()).selectById(1L);
+        verify(orgMapper, never()).selectAll();
+        verify(orgMapper, never()).updateById(any(SysOrgEntity.class));
+        verify(transactionManager).commit(transaction);
+    }
+
+    @Test
+    void updateAllowsOrgOnlyCurrentRootWithUnchangedNullParentWithoutDescendantRewrite() {
+        SysOrgEntity target = org(2L, null, "Current root", "/root/", 1, 1, 0);
+        SysOrgEntity descendant = org(3L, 2L, "Descendant", "/root/3/", 2, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID)).thenReturn(scope(DataScope.ORG_ONLY));
+        when(orgMapper.selectById(2L)).thenReturn(target);
+        when(orgMapper.selectAll()).thenReturn(List.of(target, descendant));
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+
+        OrgDetailResponse response = service.update(
+                2L, new OrgUpdateRequest("Updated root", null, 3, 1, "Non-moving update"));
+
+        ArgumentCaptor<UpdateWrapper<SysOrgEntity>> update = wrapperCaptor();
+        verify(orgMapper).update(Mockito.isNull(), update.capture());
+        Map<String, Object> values = setColumnValues(
+                update.getValue().getSqlSet(), update.getValue().getParamNameValuePairs());
+        assertThat(values)
+                .containsEntry("parent_id", null)
+                .containsEntry("name", "Updated root")
+                .containsEntry("path", "/root/");
+        assertThat(response.parentId()).isNull();
+        assertThat(response.path()).isEqualTo("/root/");
+        verify(orgMapper, never()).updateById(any(SysOrgEntity.class));
+        verify(transactionManager).commit(transaction);
+    }
+
+    @Test
+    void updateRejectsChangedNullParentOutsideDataScope() {
+        SysOrgEntity target = org(2L, 1L, "Current", "/root/2/", 1, 1, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID)).thenReturn(scope(DataScope.ORG_ONLY));
+        when(orgMapper.selectById(2L)).thenReturn(target);
+
+        assertThatThrownBy(() -> service.update(2L, new OrgUpdateRequest("Current", null, 1, 1, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
+                });
+
+        verify(orgMapper, never()).update(any(), any(UpdateWrapper.class));
+        verify(transactionManager, never()).getTransaction(any());
+    }
+
+    @Test
+    void updateRejectsDisabledParentOutsideDataScopeBeforeDetailedValidation() {
+        SysOrgEntity target = org(2L, 1L, "Current", "/root/2/", 1, 1, 0);
+        SysOrgEntity disabledOutsideParent = org(9L, null, "Outside", "/outside/", 1, 0, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(scope(DataScope.ORG_AND_CHILDREN));
+        when(orgMapper.selectById(2L)).thenReturn(target);
+        when(orgMapper.selectById(9L)).thenReturn(disabledOutsideParent);
+
+        assertThatThrownBy(() -> service.update(2L, new OrgUpdateRequest("Current", "9", 1, 1, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
+                });
+
+        verify(orgMapper, never()).update(any(), any(UpdateWrapper.class));
+        verify(transactionManager, never()).getTransaction(any());
+    }
+
+    @Test
     void updateRejectsNewParentOutsideDataScopeBeforeMutation() {
         SysOrgEntity target = org(2L, null, "Current", "/root/", 1, 1, 0);
         SysOrgEntity outsideParent = org(9L, null, "Outside", "/outside/", 1, 1, 0);

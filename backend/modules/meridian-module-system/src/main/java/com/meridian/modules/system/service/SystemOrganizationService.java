@@ -95,13 +95,19 @@ public class SystemOrganizationService {
         SysOrgEntity target = requireOrganization(id);
         dataScopeGuard.requireOrganizationInScope(scope, target);
         Long parentId = parseParentId(request.parentId());
-        SysOrgEntity parent = requireParent(parentId);
-        dataScopeGuard.requireOrganizationInScope(scope, parent);
-        requireAvailableParent(target, parent);
+        boolean parentChanged = !Objects.equals(parentId, target.getParentId());
+
+        SysOrgEntity parent = null;
+        if (parentChanged) {
+            parent = selectParent(parentId);
+            dataScopeGuard.requireOrganizationInScope(scope, parent);
+            requireParentAvailable(parentId, parent);
+            requireAvailableParent(target, parent);
+        }
         requireUniqueName(request.name(), parentId, id);
 
         String oldPath = target.getPath();
-        String newPath = buildPath(parent, target.getId());
+        String newPath = parentChanged ? buildPath(parent, target.getId()) : oldPath;
         transactionTemplate.executeWithoutResult(status -> {
             target.setParentId(parentId);
             target.setName(request.name());
@@ -118,7 +124,9 @@ public class SystemOrganizationService {
                     request.status(),
                     request.remark()
             );
-            rebuildDescendantPaths(id, oldPath, newPath);
+            if (!Objects.equals(oldPath, newPath)) {
+                rebuildDescendantPaths(id, oldPath, newPath);
+            }
         });
         return toDetailResponse(target);
     }
@@ -176,16 +184,24 @@ public class SystemOrganizationService {
     }
 
     private SysOrgEntity requireParent(Long parentId) {
+        SysOrgEntity parent = selectParent(parentId);
+        requireParentAvailable(parentId, parent);
+        return parent;
+    }
+
+    private SysOrgEntity selectParent(Long parentId) {
+        return parentId == null ? null : orgMapper.selectById(parentId);
+    }
+
+    private void requireParentAvailable(Long parentId, SysOrgEntity parent) {
         if (parentId == null) {
-            return null;
+            return;
         }
-        SysOrgEntity parent = orgMapper.selectById(parentId);
         if (parent == null
                 || !Objects.equals(parent.getDeleted(), 0)
                 || !Objects.equals(parent.getStatus(), 1)) {
             throw parentNotFound(parentId);
         }
-        return parent;
     }
 
     private void requireAvailableParent(SysOrgEntity target, SysOrgEntity parent) {

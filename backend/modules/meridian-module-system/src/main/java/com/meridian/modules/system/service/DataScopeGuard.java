@@ -31,7 +31,10 @@ public class DataScopeGuard {
                 return;
             }
             case ORG_AND_CHILDREN -> requirePathPrefix(scope, targetOrganization);
-            case ORG_ONLY, SELF -> requireEqualOrganization(scope, targetOrganization.getId());
+            case ORG_ONLY, SELF -> requireEqualOrganization(
+                    scope,
+                    targetOrganization == null ? null : targetOrganization.getId()
+            );
         }
     }
 
