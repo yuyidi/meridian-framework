@@ -7,8 +7,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -202,6 +204,19 @@ class RbacAuthorizationIntegrationTests {
                 "SELECT COUNT(*) FROM sys_role_menu WHERE role_id = 1 AND menu_id = 5",
                 Long.class
         )).isEqualTo(1L);
+
+        // V7 seeds the built-in role data-scope values.
+        Map<String, Integer> roleDataScopes = jdbcTemplate.query(
+                "SELECT code, data_scope FROM sys_role WHERE deleted = 0",
+                (resultSet, rowNum) -> Map.entry(
+                        resultSet.getString("code"),
+                        resultSet.getInt("data_scope")
+                )
+        ).stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        assertThat(roleDataScopes)
+                .containsEntry("SUPER_ADMIN", 1)
+                .containsEntry("SYSTEM_ADMIN", 1)
+                .containsEntry("USER", 4);
 
         // The user selector masks contact PII at the response boundary.
         MvcResult usersResult = getJson(
