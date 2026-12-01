@@ -8,6 +8,12 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.StreamSupport;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,6 +59,8 @@ class GlobalDictionaryIntegrationTests {
     );
     private static final long ORDINARY_USER_ID = 92_000L;
     private static final long ORDINARY_USER_ROLE_ID = 92_100L;
+    private static final long SYSTEM_ADMIN_USER_ID = 92_010L;
+    private static final long SYSTEM_ADMIN_USER_ROLE_ID = 92_110L;
     private static final String ADMIN_USERNAME = "global-dictionary-admin";
     private static final String ADMIN_PASSWORD = "global-dictionary-admin-password-123";
 
@@ -80,6 +88,8 @@ class GlobalDictionaryIntegrationTests {
 
     private String ordinaryUsername;
     private String ordinaryPassword;
+    private String systemAdminUsername;
+    private String systemAdminPassword;
 
     @BeforeEach
     void insertOrdinaryUserWithoutDictionaryPermissions() {
@@ -107,12 +117,80 @@ class GlobalDictionaryIntegrationTests {
                 ORDINARY_USER_ROLE_ID,
                 ORDINARY_USER_ID
         );
+
+        systemAdminUsername = "dict-system-admin-" + UUID.randomUUID();
+        systemAdminPassword = UUID.randomUUID() + "-synthetic";
+        jdbcTemplate.update(
+                """
+                INSERT INTO sys_user(
+                    id, username, password_hash, nickname, email, phone, org_id, status, deleted
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 1, 1, 0)
+                """,
+                SYSTEM_ADMIN_USER_ID,
+                systemAdminUsername,
+                passwordEncoder.encode(systemAdminPassword),
+                "Global Dictionary System Admin",
+                systemAdminUsername + "@example.com",
+                "13800009210"
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO sys_user_role(id, user_id, role_id)
+                VALUES (?, ?, 3)
+                """,
+                SYSTEM_ADMIN_USER_ROLE_ID,
+                SYSTEM_ADMIN_USER_ID
+        );
+    }
+
+    @AfterEach
+    void removeDictionaryAccessUsers() {
+        jdbcTemplate.update(
+                "DELETE FROM sys_refresh_token WHERE user_id IN (?, ?)",
+                ORDINARY_USER_ID,
+                SYSTEM_ADMIN_USER_ID
+        );
+        jdbcTemplate.update(
+                "DELETE FROM sys_user_role WHERE user_id IN (?, ?)",
+                ORDINARY_USER_ID,
+                SYSTEM_ADMIN_USER_ID
+        );
+        jdbcTemplate.update(
+                "DELETE FROM sys_user WHERE id IN (?, ?)",
+                ORDINARY_USER_ID,
+                SYSTEM_ADMIN_USER_ID
+        );
     }
 
     @Test
     void globalDictionaryApisCoverAuthorizationCrudDuplicatesSortingAndLogicalDeletion() throws Exception {
         String adminToken = login(ADMIN_USERNAME, ADMIN_PASSWORD);
+        String systemAdminToken = login(systemAdminUsername, systemAdminPassword);
         String ordinaryToken = login(ordinaryUsername, ordinaryPassword);
+
+        MvcResult permissionsResult = getOk("/api/me/permissions", systemAdminToken)
+                .andReturn();
+        List<String> systemAdminPermissions = StreamSupport.stream(
+                        data(permissionsResult).spliterator(), false)
+                .map(JsonNode::asText)
+                .sorted()
+                .toList();
+        assertThat(systemAdminPermissions)
+                .contains(
+                        "system:dict-item:create",
+                        "system:dict-item:delete",
+                        "system:dict-item:list",
+                        "system:dict-item:update",
+                        "system:dict:create",
+                        "system:dict:delete",
+                        "system:dict:list",
+                        "system:dict:update"
+                );
+
+        MvcResult menusResult = getOk("/api/me/menus", systemAdminToken).andReturn();
+        assertThat(data(menusResult).findValuesAsText("routePath"))
+                .contains("/system/dicts");
 
         unauthorizedDictionaryApisReturn403(ordinaryToken);
 
@@ -124,7 +202,7 @@ class GlobalDictionaryIntegrationTests {
 
         MvcResult typeCreateResult = postOk(
                         "/api/system/dicts",
-                        adminToken,
+                        systemAdminToken,
                         """
                         {"code":"user-status","name":"User status","status":1,"remark":"User status options"}
                         """
@@ -262,6 +340,139 @@ class GlobalDictionaryIntegrationTests {
                     Long.class,
                     Long.valueOf(itemId)
             )).isEqualTo(Long.valueOf(itemId));
+        }
+
+        MvcResult reusedTypeResult = postOk(
+                        "/api/system/dicts",
+                        adminToken,
+                        """
+                        {"code":"account-status","name":"Reused account status","status":1}
+                        """
+                )
+                .andExpect(jsonPath("$.data.id").isNotEmpty())
+                .andExpect(jsonPath("$.data.code").value("account-status"))
+                .andReturn();
+        String reusedTypeId = data(reusedTypeResult).path("id").asText();
+
+        String reusedItemId = createItem(
+                adminToken,
+                reusedTypeId,
+                "Reused active",
+                "ACTIVE",
+                1,
+                1,
+                "Reused after type deletion"
+        );
+        deleteOk("/api/system/dicts/" + reusedTypeId + "/items/" + reusedItemId, adminToken);
+        String recreatedItemId = createItem(
+                adminToken,
+                reusedTypeId,
+                "Recreated active",
+                "ACTIVE",
+                1,
+                1,
+                "Reused after item deletion"
+        );
+        assertThat(recreatedItemId).isNotEqualTo(reusedItemId);
+    }
+
+    @Test
+    void dictionaryParentDeletionIsSerializedWithChildCreateAndUpdate() throws Exception {
+        String adminToken = login(ADMIN_USERNAME, ADMIN_PASSWORD);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            CyclicBarrier createBarrier = new CyclicBarrier(2);
+            MvcResult createTypeResult = postOk(
+                            "/api/system/dicts",
+                            adminToken,
+                            """
+                            {"code":"race-create","name":"Race create","status":1}
+                            """
+                    )
+                    .andReturn();
+            String createTypeId = data(createTypeResult).path("id").asText();
+
+            Future<Integer> deletionStatus = executor.submit(() -> {
+                createBarrier.await();
+                return deleteJson("/api/system/dicts/" + createTypeId, adminToken)
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+            });
+            Future<Integer> createStatus = executor.submit(() -> {
+                createBarrier.await();
+                return postJson(
+                                "/api/system/dicts/" + createTypeId + "/items",
+                                adminToken,
+                                """
+                                {"label":"Race value","value":"RACE","sort":1,"status":1}
+                                """
+                        )
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+            });
+
+            assertThat(deletionStatus.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(createStatus.get(10, TimeUnit.SECONDS)).isIn(200, 404);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sys_dict_item WHERE type_id = ? AND deleted = 0",
+                    Integer.class,
+                    Long.valueOf(createTypeId)
+            )).isZero();
+
+            CyclicBarrier updateBarrier = new CyclicBarrier(2);
+            MvcResult updateTypeResult = postOk(
+                            "/api/system/dicts",
+                            adminToken,
+                            """
+                            {"code":"race-update","name":"Race update","status":1}
+                            """
+                    )
+                    .andReturn();
+            String updateTypeId = data(updateTypeResult).path("id").asText();
+            String updateItemId = createItem(
+                    adminToken,
+                    updateTypeId,
+                    "Race item",
+                    "RACE",
+                    1,
+                    1,
+                    "Race update item"
+            );
+
+            Future<Integer> updateDeletionStatus = executor.submit(() -> {
+                updateBarrier.await();
+                return deleteJson("/api/system/dicts/" + updateTypeId, adminToken)
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+            });
+            Future<Integer> updateStatus = executor.submit(() -> {
+                updateBarrier.await();
+                return putJson(
+                                "/api/system/dicts/" + updateTypeId + "/items/" + updateItemId,
+                                adminToken,
+                                """
+                                {"label":"Updated race item","value":"UPDATED","sort":2,"status":1}
+                                """
+                        )
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+            });
+
+            assertThat(updateDeletionStatus.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(updateStatus.get(10, TimeUnit.SECONDS)).isIn(200, 404);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM sys_dict_item WHERE type_id = ? AND deleted = 0",
+                    Integer.class,
+                    Long.valueOf(updateTypeId)
+            )).isZero();
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
     }
 

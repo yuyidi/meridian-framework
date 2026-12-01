@@ -323,6 +323,46 @@ class SystemDictTypeServiceTest {
     }
 
     @Test
+    void updateRejectsTypeDeletedAfterExistenceCheck() {
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(dictType(TYPE_ID, "gender", "Gender", 1));
+        when(dictTypeMapper.countDuplicateCode("locale", TYPE_ID)).thenReturn(0L);
+        when(dictTypeMapper.updateById(any(SysDictTypeEntity.class))).thenReturn(0);
+
+        assertThatThrownBy(() -> service.updateDictType(TYPE_ID, new DictTypeUpdateRequest(
+                "locale", "Locale", 1, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_NOT_FOUND);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                });
+    }
+
+    @Test
+    void deleteLocksParentBeforeCascadingLogicalDelete() {
+        currentUser(CURRENT_USER_ID);
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID))
+                .thenReturn(dictType(TYPE_ID, "gender", "Gender", 1));
+        when(dictTypeMapper.logicalDeleteItemsByTypeId(
+                eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull())).thenReturn(1);
+        when(dictTypeMapper.logicalDeleteById(
+                eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull())).thenReturn(1);
+
+        service.deleteDictType(TYPE_ID);
+
+        InOrder order = inOrder(transactionManager, dictTypeMapper);
+        order.verify(transactionManager).getTransaction(any());
+        order.verify(dictTypeMapper).selectByIdForUpdate(TYPE_ID);
+        order.verify(dictTypeMapper).logicalDeleteItemsByTypeId(
+                eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull());
+        order.verify(dictTypeMapper).logicalDeleteById(
+                eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull());
+        order.verify(transactionManager).commit(transaction);
+    }
+
+    @Test
     void createRejectsDuplicateLiveCode() {
         when(dictTypeMapper.countDuplicateCode("gender", null)).thenReturn(1L);
 
@@ -407,7 +447,7 @@ class SystemDictTypeServiceTest {
     @Test
     void deleteLogicallyDeletesTypeAndCascadesToItemsInOneTransaction() throws Exception {
         currentUser(CURRENT_USER_ID);
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(dictType(TYPE_ID, "gender", "Gender", 1));
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(dictType(TYPE_ID, "gender", "Gender", 1));
         TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
         when(transactionManager.getTransaction(any())).thenReturn(transaction);
         when(dictTypeMapper.logicalDeleteItemsByTypeId(eq(TYPE_ID), eq(CURRENT_USER_ID), isNotNull()))
@@ -543,6 +583,7 @@ class SystemDictTypeServiceTest {
         DictTypeController controller = new DictTypeController(service);
         SysDictTypeEntity existing = dictType(TYPE_ID, "gender", "Gender", 1);
         when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(existing);
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(existing);
         when(dictTypeMapper.countDuplicateCode("locale", TYPE_ID)).thenReturn(0L);
         when(dictTypeMapper.updateById(any(SysDictTypeEntity.class))).thenReturn(1);
 

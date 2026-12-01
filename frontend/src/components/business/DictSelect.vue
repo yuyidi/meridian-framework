@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { loadDictOptions } from '@/api/system/dict';
 import type { DictItemOptionResponse } from '@/api/system/types';
 
@@ -20,6 +20,7 @@ const emit = defineEmits<{
 const options = ref<DictItemOptionResponse[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
+let requestGeneration = 0;
 
 function selectValue(event: Event): void {
   const value = (event.target as HTMLSelectElement).value;
@@ -27,17 +28,34 @@ function selectValue(event: Event): void {
 }
 
 async function loadOptions(): Promise<void> {
+  const request = ++requestGeneration;
   loading.value = true;
   error.value = null;
 
   try {
-    options.value = await loadDictOptions(props.code);
+    const loadedOptions = await loadDictOptions(props.code);
+    if (request !== requestGeneration) {
+      return;
+    }
+    options.value = loadedOptions;
   } catch (requestError) {
+    if (request !== requestGeneration) {
+      return;
+    }
     error.value = requestError instanceof Error ? requestError.message : '字典选项加载失败';
   } finally {
-    loading.value = false;
+    if (request === requestGeneration) {
+      loading.value = false;
+    }
   }
 }
+
+watch(
+  () => props.code,
+  () => {
+    void loadOptions();
+  },
+);
 
 onMounted(() => {
   void loadOptions();
@@ -54,7 +72,7 @@ onMounted(() => {
       class="h-9 w-full rounded-[var(--radius-control)] border border-border-default bg-surface-raised px-3 text-sm text-text-primary outline-none focus:ring-2 focus:ring-[var(--color-border-focus)] disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-text-tertiary"
       @change="selectValue"
     >
-      <option value="" disabled>{{ loading ? '正在加载…' : placeholder }}</option>
+      <option value="">{{ loading ? '正在加载…' : placeholder }}</option>
       <option v-for="option in options" :key="option.id" :value="option.value">
         {{ option.label }}
       </option>

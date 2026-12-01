@@ -115,19 +115,26 @@ public class SystemDictTypeService {
         dictType.setRemark(request.remark());
         dictType.setUpdatedBy(currentUserId);
         dictType.setUpdatedAt(LocalDateTime.now());
+        int updatedTypes;
         try {
-            dictTypeMapper.updateById(dictType);
+            updatedTypes = dictTypeMapper.updateById(dictType);
         } catch (DuplicateKeyException exception) {
             throw duplicateCode(request.code());
+        }
+        if (updatedTypes == 0) {
+            throw notFound(id);
         }
         return toResponse(dictType);
     }
 
     public void deleteDictType(Long id) {
         Long currentUserId = currentUserId();
-        requireExistingDictType(id);
         LocalDateTime deletedAt = LocalDateTime.now();
         transactionTemplate.executeWithoutResult(status -> {
+            SysDictTypeEntity dictType = dictTypeMapper.selectByIdForUpdate(id);
+            if (dictType == null) {
+                throw notFound(id);
+            }
             dictTypeMapper.logicalDeleteItemsByTypeId(id, currentUserId, deletedAt);
             int deletedTypes = dictTypeMapper.logicalDeleteById(id, currentUserId, deletedAt);
             if (deletedTypes == 0) {

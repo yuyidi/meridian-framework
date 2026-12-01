@@ -67,33 +67,36 @@ public class SystemDictItemService {
     }
 
     public DictItemResponse createDictItem(Long typeId, DictItemCreateRequest request) {
-        requireActiveDictType(typeId);
-        if (dictItemMapper.countDuplicateValue(typeId, request.value(), null) > 0) {
-            throw duplicateValue(request.value());
-        }
         Long currentUserId = currentUserId();
 
-        LocalDateTime now = LocalDateTime.now();
-        SysDictItemEntity dictItem = new SysDictItemEntity();
-        dictItem.setTypeId(typeId);
-        dictItem.setLabel(request.label());
-        dictItem.setValue(request.value());
-        dictItem.setSort(request.sort());
-        dictItem.setStatus(request.status());
-        dictItem.setRemark(request.remark());
-        dictItem.setCreatedBy(currentUserId);
-        dictItem.setCreatedAt(now);
-        dictItem.setUpdatedBy(currentUserId);
-        dictItem.setUpdatedAt(now);
-        dictItem.setDeleted(0);
-        dictItem.setDeleteToken(0L);
+        return transactionTemplate.execute(status -> {
+            requireActiveDictType(typeId);
+            if (dictItemMapper.countDuplicateValue(typeId, request.value(), null) > 0) {
+                throw duplicateValue(request.value());
+            }
 
-        try {
-            transactionTemplate.executeWithoutResult(status -> dictItemMapper.insert(dictItem));
-        } catch (DuplicateKeyException exception) {
-            throw duplicateValue(request.value());
-        }
-        return toResponse(dictItem);
+            LocalDateTime now = LocalDateTime.now();
+            SysDictItemEntity dictItem = new SysDictItemEntity();
+            dictItem.setTypeId(typeId);
+            dictItem.setLabel(request.label());
+            dictItem.setValue(request.value());
+            dictItem.setSort(request.sort());
+            dictItem.setStatus(request.status());
+            dictItem.setRemark(request.remark());
+            dictItem.setCreatedBy(currentUserId);
+            dictItem.setCreatedAt(now);
+            dictItem.setUpdatedBy(currentUserId);
+            dictItem.setUpdatedAt(now);
+            dictItem.setDeleted(0);
+            dictItem.setDeleteToken(0L);
+
+            try {
+                dictItemMapper.insert(dictItem);
+            } catch (DuplicateKeyException exception) {
+                throw duplicateValue(request.value());
+            }
+            return toResponse(dictItem);
+        });
     }
 
     public DictItemResponse updateDictItem(
@@ -101,30 +104,33 @@ public class SystemDictItemService {
             Long itemId,
             DictItemUpdateRequest request
     ) {
-        requireActiveDictType(typeId);
-        SysDictItemEntity dictItem = requireExistingDictItem(typeId, itemId);
-        if (dictItemMapper.countDuplicateValue(typeId, request.value(), itemId) > 0) {
-            throw duplicateValue(request.value());
-        }
         Long currentUserId = currentUserId();
 
-        dictItem.setLabel(request.label());
-        dictItem.setValue(request.value());
-        dictItem.setSort(request.sort());
-        dictItem.setStatus(request.status());
-        dictItem.setRemark(request.remark());
-        dictItem.setUpdatedBy(currentUserId);
-        dictItem.setUpdatedAt(LocalDateTime.now());
-        int updatedItems;
-        try {
-            updatedItems = dictItemMapper.updateById(dictItem);
-        } catch (DuplicateKeyException exception) {
-            throw duplicateValue(request.value());
-        }
-        if (updatedItems == 0) {
-            throw itemNotFound(itemId);
-        }
-        return toResponse(dictItem);
+        return transactionTemplate.execute(status -> {
+            requireActiveDictType(typeId);
+            SysDictItemEntity dictItem = requireExistingDictItem(typeId, itemId);
+            if (dictItemMapper.countDuplicateValue(typeId, request.value(), itemId) > 0) {
+                throw duplicateValue(request.value());
+            }
+
+            dictItem.setLabel(request.label());
+            dictItem.setValue(request.value());
+            dictItem.setSort(request.sort());
+            dictItem.setStatus(request.status());
+            dictItem.setRemark(request.remark());
+            dictItem.setUpdatedBy(currentUserId);
+            dictItem.setUpdatedAt(LocalDateTime.now());
+            int updatedItems;
+            try {
+                updatedItems = dictItemMapper.updateById(dictItem);
+            } catch (DuplicateKeyException exception) {
+                throw duplicateValue(request.value());
+            }
+            if (updatedItems == 0) {
+                throw itemNotFound(itemId);
+            }
+            return toResponse(dictItem);
+        });
     }
 
     public void deleteDictItem(Long typeId, Long itemId) {
@@ -141,6 +147,7 @@ public class SystemDictItemService {
             throw itemNotFound(itemId);
         }
     }
+
 
     private DictItemResponse toResponse(SysDictItemEntity dictItem) {
         return new DictItemResponse(
@@ -163,7 +170,10 @@ public class SystemDictItemService {
     }
 
     private SysDictTypeEntity requireActiveDictType(Long typeId) {
-        SysDictTypeEntity dictType = requireExistingDictType(typeId);
+        SysDictTypeEntity dictType = dictTypeMapper.selectByIdForUpdate(typeId);
+        if (dictType == null) {
+            throw typeNotFound(typeId);
+        }
         if (!Objects.equals(dictType.getStatus(), 1)) {
             throw new BusinessException(
                     StandardErrorCode.COMMON_VALIDATION_ERROR,

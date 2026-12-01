@@ -429,6 +429,21 @@ describe('DictManagementPage', () => {
     ]);
   });
 
+  it('rejects dictionary item values outside the backend value pattern', async () => {
+    const wrapper = await mountPageWithSelectedItem();
+
+    await wrapper.find('[data-testid="create-item"]').trigger('click');
+    await wrapper.find('[data-testid="item-label"]').setValue('女性');
+    await wrapper.find('[data-testid="item-value"]').setValue('bad value!');
+    await wrapper.find('[data-testid="item-form"]').trigger('submit');
+    await flushPromises();
+
+    expect(createDictItem).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="item-form-error"]').text())
+      .toBe('字典项值仅支持 1-64 位英文字母、数字、下划线或连字符');
+    expect(wrapper.find('[data-testid="item-form"]').exists()).toBe(true);
+  });
+
   it('updates a dictionary item and shows a success toast', async () => {
     const wrapper = await mountPageWithSelectedItem();
     vi.mocked(loadDictItems).mockClear();

@@ -32,6 +32,7 @@ import { useToast } from '@/lib/toast';
 import { usePermissionStore } from '@/stores/permission-store';
 
 const DICT_TYPE_CODE_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
+const DICT_ITEM_VALUE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 interface DictTypeFormState {
   code: string;
@@ -396,6 +397,10 @@ async function submitItemForm(): Promise<void> {
   }
   if (value.length === 0) {
     itemFormError.value = '字典项值不能为空';
+    return;
+  }
+  if (!DICT_ITEM_VALUE_PATTERN.test(value)) {
+    itemFormError.value = '字典项值仅支持 1-64 位英文字母、数字、下划线或连字符';
     return;
   }
   if (!Number.isInteger(itemForm.sort)) {

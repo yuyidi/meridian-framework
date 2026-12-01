@@ -32,6 +32,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -56,6 +57,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNotNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -162,7 +164,7 @@ class SystemDictItemServiceTest {
     @Test
     void createStoresLabelValueSortStatusAndAuditFields() {
         currentUser(CURRENT_USER_ID);
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.countDuplicateValue(TYPE_ID, "MALE", null)).thenReturn(0L);
         when(transactionManager.getTransaction(any())).thenReturn(Mockito.mock(TransactionStatus.class));
         doAnswer(invocation -> {
@@ -196,7 +198,7 @@ class SystemDictItemServiceTest {
     @Test
     void updateChangesMutableFieldsAndAuditWithoutChangingIdentity() {
         currentUser(CURRENT_USER_ID);
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.selectById(ITEM_ID)).thenReturn(dictItem(
                 ITEM_ID, TYPE_ID, "男", "MALE", 1, 1, "Male gender"));
         when(dictItemMapper.countDuplicateValue(TYPE_ID, "FEMALE", ITEM_ID)).thenReturn(0L);
@@ -229,7 +231,7 @@ class SystemDictItemServiceTest {
     @Test
     void updateRejectsItemDeletedAfterExistenceCheck() {
         currentUser(CURRENT_USER_ID);
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.selectById(ITEM_ID)).thenReturn(dictItem(
                 ITEM_ID, TYPE_ID, "男", "MALE", 1, 1, null));
         when(dictItemMapper.countDuplicateValue(TYPE_ID, "FEMALE", ITEM_ID)).thenReturn(0L);
@@ -247,8 +249,73 @@ class SystemDictItemServiceTest {
     }
 
     @Test
+    void createLocksAndValidatesParentWithinMutationTransaction() {
+        currentUser(CURRENT_USER_ID);
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
+        when(dictItemMapper.countDuplicateValue(TYPE_ID, "MALE", null)).thenReturn(0L);
+        doAnswer(invocation -> {
+            SysDictItemEntity saved = invocation.getArgument(0);
+            saved.setId(99L);
+            return 1;
+        }).when(dictItemMapper).insert(any(SysDictItemEntity.class));
+
+        service.createDictItem(
+                TYPE_ID, new DictItemCreateRequest("男", "MALE", 1, 1, "Male gender"));
+
+        InOrder order = inOrder(transactionManager, dictTypeMapper, dictItemMapper);
+        order.verify(transactionManager).getTransaction(any());
+        order.verify(dictTypeMapper).selectByIdForUpdate(TYPE_ID);
+        order.verify(dictItemMapper).countDuplicateValue(TYPE_ID, "MALE", null);
+        order.verify(dictItemMapper).insert(any(SysDictItemEntity.class));
+        order.verify(transactionManager).commit(transaction);
+    }
+
+    @Test
+    void updateLocksAndValidatesParentWithinMutationTransaction() {
+        currentUser(CURRENT_USER_ID);
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
+        when(dictItemMapper.selectById(ITEM_ID)).thenReturn(dictItem(
+                ITEM_ID, TYPE_ID, "男", "MALE", 1, 1, null));
+        when(dictItemMapper.countDuplicateValue(TYPE_ID, "FEMALE", ITEM_ID)).thenReturn(0L);
+        when(dictItemMapper.updateById(any(SysDictItemEntity.class))).thenReturn(1);
+
+        service.updateDictItem(
+                TYPE_ID,
+                ITEM_ID,
+                new DictItemUpdateRequest("女", "FEMALE", 2, 1, null));
+
+        InOrder order = inOrder(transactionManager, dictTypeMapper, dictItemMapper);
+        order.verify(transactionManager).getTransaction(any());
+        order.verify(dictTypeMapper).selectByIdForUpdate(TYPE_ID);
+        order.verify(dictItemMapper).selectById(ITEM_ID);
+        order.verify(dictItemMapper).countDuplicateValue(TYPE_ID, "FEMALE", ITEM_ID);
+        order.verify(dictItemMapper).updateById(any(SysDictItemEntity.class));
+        order.verify(transactionManager).commit(transaction);
+    }
+
+    @Test
+    void parentLockMapperFiltersDeletedRowsAndUsesForUpdate() throws Exception {
+        String sql = String.join(
+                "\n",
+                SysDictTypeMapper.class
+                        .getMethod("selectByIdForUpdate", Long.class)
+                        .getAnnotation(org.apache.ibatis.annotations.Select.class)
+                        .value()
+        );
+
+        assertThat(sql)
+                .contains("WHERE id = #{id} AND deleted = 0")
+                .contains("FOR UPDATE");
+    }
+
+    @Test
     void createRejectsDuplicateLiveValueInsideSameDictionary() {
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.countDuplicateValue(TYPE_ID, "MALE", null)).thenReturn(1L);
 
         assertThatThrownBy(() -> service.createDictItem(
@@ -266,7 +333,7 @@ class SystemDictItemServiceTest {
     @Test
     void updateRejectsDuplicateLiveValueInsideSameDictionary() {
         currentUser(CURRENT_USER_ID);
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.selectById(ITEM_ID)).thenReturn(dictItem(
                 ITEM_ID, TYPE_ID, "男", "MALE", 1, 1, null));
         when(dictItemMapper.countDuplicateValue(TYPE_ID, "FEMALE", ITEM_ID)).thenReturn(1L);
@@ -301,7 +368,8 @@ class SystemDictItemServiceTest {
 
     @Test
     void createRejectsMissingParentType() {
-        when(dictTypeMapper.selectById(404L)).thenReturn(null);
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.selectByIdForUpdate(404L)).thenReturn(null);
 
         assertThatThrownBy(() -> service.createDictItem(
                 404L,
@@ -318,7 +386,7 @@ class SystemDictItemServiceTest {
     @Test
     void updateRejectsMissingParentType() {
         currentUser(CURRENT_USER_ID);
-        when(dictTypeMapper.selectById(404L)).thenReturn(null);
+        when(dictTypeMapper.selectByIdForUpdate(404L)).thenReturn(null);
 
         assertThatThrownBy(() -> service.updateDictItem(
                 404L,
@@ -333,7 +401,7 @@ class SystemDictItemServiceTest {
     @Test
     void updateRejectsMissingItem() {
         currentUser(CURRENT_USER_ID);
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.selectById(404L)).thenReturn(null);
 
         assertThatThrownBy(() -> service.updateDictItem(
@@ -381,7 +449,8 @@ class SystemDictItemServiceTest {
 
     @Test
     void createRejectsDisabledParentType() {
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(disabledType());
+        currentUser(CURRENT_USER_ID);
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(disabledType());
 
         assertThatThrownBy(() -> service.createDictItem(
                 TYPE_ID,
@@ -398,7 +467,7 @@ class SystemDictItemServiceTest {
     @Test
     void updateRejectsDisabledParentType() {
         currentUser(CURRENT_USER_ID);
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(disabledType());
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(disabledType());
 
         assertThatThrownBy(() -> service.updateDictItem(
                 TYPE_ID,
@@ -416,7 +485,7 @@ class SystemDictItemServiceTest {
     @Test
     void updateRejectsItemThatBelongsToAnotherDictionary() {
         currentUser(CURRENT_USER_ID);
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.selectById(OTHER_ITEM_ID)).thenReturn(dictItem(
                 OTHER_ITEM_ID, OTHER_TYPE_ID, "其他", "OTHER", 1, 1, null));
 
@@ -555,7 +624,7 @@ class SystemDictItemServiceTest {
     @Test
     void createMapsDuplicateKeyFailureToValidationError() {
         currentUser(CURRENT_USER_ID);
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.countDuplicateValue(TYPE_ID, "MALE", null)).thenReturn(0L);
         TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
         when(transactionManager.getTransaction(any())).thenReturn(transaction);
@@ -578,7 +647,7 @@ class SystemDictItemServiceTest {
     @Test
     void updateMapsDuplicateKeyFailureToValidationError() {
         currentUser(CURRENT_USER_ID);
-        when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.selectById(ITEM_ID)).thenReturn(dictItem(
                 ITEM_ID, TYPE_ID, "男", "MALE", 1, 1, null));
         when(dictItemMapper.countDuplicateValue(TYPE_ID, "FEMALE", ITEM_ID)).thenReturn(0L);
@@ -638,6 +707,7 @@ class SystemDictItemServiceTest {
         currentUser(CURRENT_USER_ID);
         DictItemController controller = new DictItemController(service);
         when(dictTypeMapper.selectById(TYPE_ID)).thenReturn(activeType());
+        when(dictTypeMapper.selectByIdForUpdate(TYPE_ID)).thenReturn(activeType());
         when(dictItemMapper.selectDictItems(any(), eq(TYPE_ID), eq(null), eq(null)))
                 .thenReturn(page(List.of(), 0L, 1L, 20L));
         when(dictItemMapper.countDuplicateValue(TYPE_ID, "MALE", null)).thenReturn(0L);

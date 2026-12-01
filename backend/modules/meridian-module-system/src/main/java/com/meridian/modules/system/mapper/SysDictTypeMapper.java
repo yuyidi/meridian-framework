@@ -45,6 +45,14 @@ public interface SysDictTypeMapper extends BaseMapper<SysDictTypeEntity> {
     );
 
     @Select("""
+            SELECT *
+            FROM sys_dict_type
+            WHERE id = #{id} AND deleted = 0
+            FOR UPDATE
+            """)
+    SysDictTypeEntity selectByIdForUpdate(@Param("id") Long id);
+
+    @Select("""
             <script>
             SELECT COUNT(*)
             FROM sys_dict_type

@@ -169,7 +169,9 @@ Update rules:
 Deletion is logical and transactional:
 
 - The type must exist and not already be logically deleted.
+- The parent row is locked with `SELECT ... FOR UPDATE` before children are tombstoned.
 - All live child items are logically deleted in the same transaction.
+- The lock serializes deletion with item create and update transactions, so no live child can be inserted or updated after the parent is logically deleted.
 - Audit fields are updated on the type and its live items.
 - Future module dependencies may block deletion; this phase has no dependency table.
 
@@ -222,6 +224,7 @@ Validation:
 - `status` is required and must be `0` or `1`.
 - `remark` is optional and at most 255 characters.
 - The parent type must exist, not be logically deleted, and be enabled for create and update.
+- The parent is locked and revalidated inside the same transaction as item create and update.
 - An update must target a non-deleted item that belongs to `{typeId}`.
 - Item status can be changed with the normal update API.
 
@@ -308,7 +311,7 @@ Shared behavior:
 - Request generation counters ignore stale list responses when the user switches types or queries.
 - Mutating actions are hidden when the current user lacks the corresponding action permission.
 
-The type form validates code and name before submitting. The item form validates label, value, and integer sort. Backend validation remains authoritative.
+The type form validates code and name before submitting. The item form validates label, the `^[A-Za-z0-9_-]{1,64}$` value pattern, and integer sort. Backend validation remains authoritative.
 
 After a type is deleted, the page clears the selected item list if that type was selected. After an item is deleted, the item list refreshes.
 
@@ -329,7 +332,7 @@ Props:
 | `placeholder` | `string` | `请选择` | Placeholder text |
 | `disabled` | `boolean` | `false` | Disables the select |
 
-The component supports `v-model`. On mount it calls `loadDictOptions(code)`, renders enabled options in backend order, and emits `update:modelValue` with the selected item value. Selecting the placeholder emits `null` rather than an empty string.
+The component supports `v-model`. On mount and whenever `code` changes it calls `loadDictOptions(code)`, renders enabled options in backend order, and emits `update:modelValue` with the selected item value. Selecting the placeholder emits `null` rather than an empty string. A request-generation guard ignores stale responses from a previous dictionary code.
 
 Example:
 
@@ -365,7 +368,7 @@ Backend coverage:
 
 - `SystemDictTypeServiceTest` covers type mapping, CRUD, duplicate codes, pagination, status validation, path-ID parsing, controller routes, permissions, operation-log annotations, and transactional child deletion.
 - `SystemDictItemServiceTest` covers item mapping, CRUD, duplicate values, parent validation, audit fields, pagination, and controller contracts.
-- `GlobalDictionaryIntegrationTests` runs against MySQL through Flyway and Testcontainers. It verifies V6 migration, `SUPER_ADMIN` access, ordinary-user `403`, unified response fields, CRUD, duplicate rejection, selector ordering, enabled-only options, and logical deletion with reusable codes and values.
+- `GlobalDictionaryIntegrationTests` runs against MySQL through Flyway and Testcontainers. It verifies V6 migration, `SUPER_ADMIN` and `SYSTEM_ADMIN` access, ordinary-user `403`, unified response fields, CRUD, duplicate rejection, selector ordering, enabled-only options, concurrent parent-deletion/child-mutation serialization, and logical deletion with reusable codes and values.
 
 Frontend coverage:
 
@@ -390,7 +393,7 @@ Expected results:
 - Maven verification, including unit and integration tests, passes.
 - Frontend lint, unit tests, type checking, and production build pass.
 - `git diff --check` reports no whitespace errors.
-- After committing, `git status --short` reports no tracked changes.
+- After committing, `git status --short` produces no output.
 
 ## Future extensions
 

@@ -68,6 +68,56 @@ describe('DictSelect', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([['ACTIVE']]);
   });
 
+  it('emits null when the placeholder is selected', async () => {
+    vi.mocked(loadDictOptions).mockResolvedValue(options);
+
+    const wrapper = mount(DictSelect, {
+      props: { code: 'user-status', modelValue: 'ACTIVE' },
+    });
+    await flushPromises();
+
+    await wrapper.find('select').setValue('');
+
+    expect(wrapper.emitted('update:modelValue')).toEqual([[null]]);
+    expect(wrapper.findAll('option')[0]?.attributes('disabled')).toBeUndefined();
+  });
+
+  it('reloads when the code changes and ignores stale responses', async () => {
+    const genderOptions: DictItemOptionResponse[] = [
+      { id: 'option-gender-male', label: '男', value: 'MALE', sort: 1 },
+    ];
+    let resolveFirst: (value: DictItemOptionResponse[]) => void = () => undefined;
+    let resolveSecond: (value: DictItemOptionResponse[]) => void = () => undefined;
+    vi.mocked(loadDictOptions)
+      .mockImplementationOnce(
+        () =>
+          new Promise<DictItemOptionResponse[]>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<DictItemOptionResponse[]>((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+
+    const wrapper = mount(DictSelect, {
+      props: { code: 'user-status', modelValue: null },
+    });
+    await nextTick();
+    await wrapper.setProps({ code: 'gender' });
+
+    expect(loadDictOptions).toHaveBeenNthCalledWith(2, 'gender');
+    resolveFirst(options);
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('已停用');
+
+    resolveSecond(genderOptions);
+    await flushPromises();
+    expect(wrapper.text()).toContain('男');
+  });
+
   it('shows loading state while options are being fetched', async () => {
     let resolveOptions: (value: DictItemOptionResponse[]) => void = () => undefined;
     vi.mocked(loadDictOptions).mockImplementation(
