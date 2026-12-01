@@ -110,6 +110,7 @@ class DataScopeResolverTest {
                     assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002");
                     assertThat(exception.getStatus()).isEqualTo(400);
+                    assertThat(exception.getMessage()).isEqualTo("Current user has no organization");
                 });
     }
 
@@ -121,8 +122,12 @@ class DataScopeResolverTest {
         assignRole(fixture.dataSource(), 3L);
 
         assertThatThrownBy(() -> fixture.resolver().resolve(USER_ID))
-                .isInstanceOfSatisfying(BusinessException.class, exception ->
-                        assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002"));
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0002");
+                    assertThat(exception.getStatus()).isEqualTo(400);
+                    assertThat(exception.getMessage()).isEqualTo("Current user has no organization");
+                });
     }
 
     @Test

@@ -35,7 +35,7 @@ public class DataScopeResolver {
         if (requiresOrganization(scope) && (organization == null || organization.getId() == null)) {
             throw new BusinessException(
                     StandardErrorCode.COMMON_VALIDATION_ERROR,
-                    "A current organization is required for data scope " + scope,
+                    "Current user has no organization",
                     BusinessException.DEFAULT_STATUS
             );
         }

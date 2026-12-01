@@ -444,6 +444,44 @@ class DataPermissionsIntegrationTests {
                 Long.class
         )).isZero();
 
+        // Scenario 9b: only ALL may create a root organization.
+        UserFixture rootlessSelfUser = createUser(
+                admin.accessToken(),
+                "rootless-self-" + UUID.randomUUID(),
+                ROOT_ORG_ID,
+                selfRoleId
+        );
+        jdbcTemplate.update(
+                "UPDATE sys_user SET org_id = NULL WHERE id = ?",
+                Long.valueOf(rootlessSelfUser.userId())
+        );
+        LoginSession rootlessSelfToken = login(rootlessSelfUser.username(), rootlessSelfUser.password());
+
+        String allCreatedRootName = "Data Permissions ALL Root " + UUID.randomUUID();
+        postJson("/api/system/orgs", allToken.accessToken(), """
+                        {"name":"%s","parentId":null,"sort":999,"status":1,"remark":"Created by ALL integration test"}
+                        """.formatted(allCreatedRootName))
+                .andExpect(status().isOk())
+                .andExpect(successContract())
+                .andExpect(jsonPath("$.data.id").isNotEmpty());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_org WHERE name = ?",
+                Long.class,
+                allCreatedRootName
+        )).isEqualTo(1L);
+
+        String deniedRootlessName = "Data Permissions Denied Root " + UUID.randomUUID();
+        postJson("/api/system/orgs", rootlessSelfToken.accessToken(), """
+                        {"name":"%s","parentId":null,"sort":999,"status":1,"remark":"Must not be created"}
+                        """.formatted(deniedRootlessName))
+                .andExpect(status().isNotFound())
+                .andExpect(exactUnifiedError("COMMON_0404", "Data not found"));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_org WHERE name = ?",
+                Long.class,
+                deniedRootlessName
+        )).isZero();
+
         // Scenario 10: the unknown-user login log remains hidden from every non-ALL scope above.
         assertThat(loginLogUsernames(data(orgChildrenLoginLogsResult).path("records")))
                 .doesNotContain(unknownUsername);

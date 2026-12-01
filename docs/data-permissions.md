@@ -65,7 +65,7 @@ The frontend role page renders a required “数据范围” selector with these
 | `ORG_ONLY` | 仅本组织 |
 | `SELF` | 仅本人数据 |
 
-The selector only configures the role. The frontend does not filter management rows client-side and does not attempt to infer the user's effective scope.
+The selector only configures the role. The frontend does not apply data-scope filtering and does not infer the user's effective scope; ordinary client-side keyword filtering remains allowed.
 
 ## Effective scope resolution
 
@@ -207,7 +207,7 @@ Errors use the existing unified API result contract.
 | Condition | Code | HTTP | Message |
 | --- | --- | ---: | --- |
 | Target row is outside effective scope | `COMMON_0404` | `404` | `Data not found` |
-| Organization-based scope has no current organization | `COMMON_0002` | `400` | `A current organization is required for data scope ORG_AND_CHILDREN` or `...ORG_ONLY` |
+| Organization-based scope has no current organization | `COMMON_0002` | `400` | `Current user has no organization` |
 | Missing or unavailable target row | Existing not-found behavior | `404` | Existing module-specific message |
 | Invalid request or role `dataScope` | `COMMON_0002` | `400` | Existing validation message |
 | Missing RBAC permission | `AUTH_1003` | `403` | Existing authorization message |
@@ -245,7 +245,7 @@ git status --short
 Focused examples are:
 
 ```bash
-cd backend && ./mvnw -pl modules/meridian-module-system test
+cd backend && ./mvnw -pl modules/meridian-module-system -am test
 cd backend && ./mvnw -pl meridian-server -am -Dtest=DataPermissionsIntegrationTests test
 cd frontend && pnpm test -- src/modules/system/RoleManagementPage.test.ts
 ```
