@@ -72,11 +72,14 @@ export interface MenuSaveRequest {
 export type MenuCreateRequest = MenuSaveRequest;
 export type MenuUpdateRequest = MenuSaveRequest;
 
+export type RoleDataScope = 'ALL' | 'ORG_AND_CHILDREN' | 'ORG_ONLY' | 'SELF';
+
 export interface RoleSummaryResponse {
   id: string;
   name: string;
   code: string;
   status: number;
+  dataScope?: RoleDataScope;
 }
 
 export interface RoleDetailResponse extends RoleSummaryResponse {
@@ -89,12 +92,14 @@ export interface RoleCreateRequest {
   code: string;
   description: string | null;
   status: number;
+  dataScope?: RoleDataScope;
 }
 
 export interface RoleUpdateRequest {
   name: string;
   description: string | null;
   status: number;
+  dataScope?: RoleDataScope;
 }
 
 export interface RoleMenuResponse {

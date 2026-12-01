@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ROLE_DATA_SCOPES,
   assignRoleMenus,
   createRole,
   deleteRole,
@@ -8,7 +9,12 @@ import {
   updateRole,
 } from './role';
 import { http } from '../http';
-import type { RoleDetailResponse, RoleSummaryResponse } from './types';
+import type {
+  RoleCreateRequest,
+  RoleDetailResponse,
+  RoleSummaryResponse,
+  RoleUpdateRequest,
+} from './types';
 
 vi.mock('../http', () => ({
   http: {
@@ -24,12 +30,14 @@ const summary: RoleSummaryResponse = {
   name: '普通用户',
   code: 'USER',
   status: 1,
+  dataScope: 'ORG_ONLY',
 };
 
 const role: RoleDetailResponse = {
   ...summary,
   description: 'Basic signed-in user',
   createdAt: '2026-11-23T00:00:00',
+  dataScope: 'SELF',
 };
 
 describe('role api', () => {
@@ -40,38 +48,75 @@ describe('role api', () => {
     vi.mocked(http.delete).mockReset();
   });
 
+  it('defines exactly the supported role data scopes', () => {
+    expect([...ROLE_DATA_SCOPES]).toEqual([
+      'ALL',
+      'ORG_AND_CHILDREN',
+      'ORG_ONLY',
+      'SELF',
+    ]);
+  });
+
   it('loads and unwraps roles', async () => {
     vi.mocked(http.get).mockResolvedValue({
       data: { code: 0, message: 'success', data: [summary] },
     });
 
-    await expect(loadRoles()).resolves.toEqual([summary]);
+    const roles = await loadRoles();
+
+    expect(roles).toEqual([summary]);
+    expect(roles[0]?.dataScope).toBe('ORG_ONLY');
     expect(http.get).toHaveBeenCalledWith('/system/roles');
   });
 
   it('creates a role', async () => {
-    const request = {
+    const request: RoleCreateRequest = {
       name: '运营',
       code: 'OPERATOR',
       description: 'Operations user',
       status: 1,
+      dataScope: 'ALL',
     };
     vi.mocked(http.post).mockResolvedValue({
-      data: { code: 0, message: 'success', data: role },
+      data: { code: 0, message: 'success', data: { ...role, dataScope: 'ALL' } },
     });
 
-    await expect(createRole(request)).resolves.toEqual(role);
+    const createdRole = await createRole(request);
+
+    expect(createdRole).toMatchObject({ dataScope: 'ALL' });
     expect(http.post).toHaveBeenCalledWith('/system/roles', request);
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/system/roles',
+      expect.objectContaining({ dataScope: 'ALL' }),
+    );
   });
 
   it('updates a role without changing code', async () => {
-    const request = { name: '普通用户', description: null, status: 1 };
+    const request: RoleUpdateRequest = {
+      name: '普通用户',
+      description: null,
+      status: 1,
+      dataScope: 'ORG_AND_CHILDREN',
+    };
     vi.mocked(http.put).mockResolvedValue({
-      data: { code: 0, message: 'success', data: { ...role, description: null } },
+      data: {
+        code: 0,
+        message: 'success',
+        data: { ...role, description: null, dataScope: 'ORG_AND_CHILDREN' },
+      },
     });
 
-    await expect(updateRole('2', request)).resolves.toMatchObject({ description: null });
+    const updatedRole = await updateRole('2', request);
+
+    expect(updatedRole).toMatchObject({
+      description: null,
+      dataScope: 'ORG_AND_CHILDREN',
+    });
     expect(http.put).toHaveBeenCalledWith('/system/roles/2', request);
+    expect(http.put).toHaveBeenLastCalledWith(
+      '/system/roles/2',
+      expect.objectContaining({ dataScope: 'ORG_AND_CHILDREN' }),
+    );
   });
 
   it('deletes a role', async () => {

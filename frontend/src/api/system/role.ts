@@ -4,10 +4,18 @@ import type {
   ApiResult,
   RoleCreateRequest,
   RoleDetailResponse,
+  RoleDataScope,
   RoleMenuResponse,
   RoleSummaryResponse,
   RoleUpdateRequest,
 } from './types';
+
+export const ROLE_DATA_SCOPES = [
+  'ALL',
+  'ORG_AND_CHILDREN',
+  'ORG_ONLY',
+  'SELF',
+] as const satisfies readonly RoleDataScope[];
 
 export async function loadRoles(): Promise<RoleSummaryResponse[]> {
   const response = await http.get<ApiResult<RoleSummaryResponse[]>>('/system/roles');
