@@ -249,6 +249,24 @@ class SystemOrganizationServiceTest {
     }
 
     @Test
+    void createRejectsDisabledParentOutsideDataScopeBeforeDetailedValidation() {
+        SysOrgEntity disabledOutsideParent = org(9L, null, "Outside", "/outside/", 1, 0, 0);
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(scope(DataScope.ORG_AND_CHILDREN));
+        when(orgMapper.selectById(9L)).thenReturn(disabledOutsideParent);
+        OrgCreateRequest request = new OrgCreateRequest("Child", "9", 2, 1, null);
+
+        assertThatThrownBy(() -> service.create(request))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
+                });
+
+        verify(orgMapper, never()).insert(any(SysOrgEntity.class));
+    }
+
+    @Test
     void createRejectsDuplicateNameUnderSameParent() {
         SysOrgEntity parent = org(1L, null, "Parent", "/1/", 1, 1, 0);
         SysOrgEntity sibling = org(2L, 1L, "Child", "/1/2/", 2, 1, 0);

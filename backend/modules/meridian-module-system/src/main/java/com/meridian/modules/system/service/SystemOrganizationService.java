@@ -73,8 +73,9 @@ public class SystemOrganizationService {
     public OrgDetailResponse create(OrgCreateRequest request) {
         DataScopeContext scope = currentDataScope();
         Long parentId = parseParentId(request.parentId());
-        SysOrgEntity parent = requireParent(parentId);
+        SysOrgEntity parent = selectParent(parentId);
         dataScopeGuard.requireOrganizationInScope(scope, parent);
+        requireParentAvailable(parentId, parent);
         requireUniqueName(request.name(), parentId, null);
 
         SysOrgEntity organization = new SysOrgEntity();
@@ -181,12 +182,6 @@ public class SystemOrganizationService {
             throw notFound(id);
         }
         return organization;
-    }
-
-    private SysOrgEntity requireParent(Long parentId) {
-        SysOrgEntity parent = selectParent(parentId);
-        requireParentAvailable(parentId, parent);
-        return parent;
     }
 
     private SysOrgEntity selectParent(Long parentId) {
