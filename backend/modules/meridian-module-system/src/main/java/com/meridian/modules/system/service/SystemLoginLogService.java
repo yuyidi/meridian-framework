@@ -4,12 +4,16 @@ import com.meridian.modules.system.dto.LoginLogPageRequest;
 import com.meridian.modules.system.dto.LoginLogResponse;
 import com.meridian.modules.system.entity.SysLoginLogEntity;
 import com.meridian.modules.system.mapper.SysLoginLogMapper;
+import com.meridian.modules.system.model.DataScopeContext;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
+import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,9 +23,14 @@ public class SystemLoginLogService {
     private static final Set<String> ALLOWED_LOGIN_RESULTS = Set.of("SUCCESS", "FAILED");
 
     private final SysLoginLogMapper loginLogMapper;
+    private final DataScopeResolver dataScopeResolver;
 
-    public SystemLoginLogService(SysLoginLogMapper loginLogMapper) {
+    public SystemLoginLogService(
+            SysLoginLogMapper loginLogMapper,
+            DataScopeResolver dataScopeResolver
+    ) {
         this.loginLogMapper = loginLogMapper;
+        this.dataScopeResolver = dataScopeResolver;
     }
 
     public PageResult<LoginLogResponse> pageLoginLogs(LoginLogPageRequest request) {
@@ -36,17 +45,20 @@ public class SystemLoginLogService {
         long page = Math.min(effectiveRequest.normalizedPage(), Integer.MAX_VALUE);
         long size = effectiveRequest.normalizedSize();
         long offset = (page - 1) * size;
+        DataScopeContext scope = currentDataScope();
         long total = loginLogMapper.countLoginLogs(
                 keyword,
                 loginResult,
                 effectiveRequest.startTime(),
-                effectiveRequest.endTime()
+                effectiveRequest.endTime(),
+                scope
         );
         List<SysLoginLogEntity> logs = loginLogMapper.selectLoginLogs(
                 keyword,
                 loginResult,
                 effectiveRequest.startTime(),
                 effectiveRequest.endTime(),
+                scope,
                 size,
                 offset
         );
@@ -96,5 +108,21 @@ public class SystemLoginLogService {
 
     private String stringValue(Long value) {
         return value == null ? null : value.toString();
+    }
+
+    private DataScopeContext currentDataScope() {
+        return dataScopeResolver.resolve(currentUserId());
+    }
+
+    private Long currentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (!(authentication instanceof MeridianAuthenticationToken token) || !authentication.isAuthenticated()) {
+            throw new BusinessException(
+                    StandardErrorCode.AUTH_UNAUTHORIZED,
+                    "Authentication required",
+                    401
+            );
+        }
+        return token.getPrincipal().userId();
     }
 }

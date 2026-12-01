@@ -7,12 +7,16 @@ import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 import com.meridian.modules.system.dto.LoginLogPageRequest;
 import com.meridian.modules.system.dto.LoginLogResponse;
 import com.meridian.modules.system.mapper.SysLoginLogMapper;
+import com.meridian.modules.system.model.DataScope;
+import com.meridian.modules.system.model.DataScopeContext;
 import com.meridian.modules.system.web.LoginLogController;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
 import com.meridian.platform.core.result.Result;
 import com.meridian.platform.security.permission.RequirePermission;
+import com.meridian.platform.security.user.CurrentPrincipal;
+import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -27,8 +31,11 @@ import javax.sql.DataSource;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.h2.jdbcx.JdbcDataSource;
 import org.mybatis.spring.SqlSessionTemplate;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,8 +44,13 @@ class SystemLoginLogServiceTest {
     private static final LocalDateTime LOGIN_AT = LocalDateTime.of(2026, 11, 24, 10, 0, 0);
     private static final LocalDateTime RANGE_START = LocalDateTime.of(2026, 11, 1, 0, 0);
     private static final LocalDateTime RANGE_END = LocalDateTime.of(2026, 11, 30, 23, 59, 59);
+    private static final Long CURRENT_USER_ID = 50L;
+    private static final Long ROOT_ORG_ID = 10L;
+    private static final Long CHILD_ORG_ID = 11L;
+    private static final String ROOT_ORG_PATH = "/root/";
 
     private DataSource dataSource;
+    private DataScopeResolver dataScopeResolver;
     private SystemLoginLogService service;
 
     @BeforeEach
@@ -47,13 +59,25 @@ class SystemLoginLogServiceTest {
         h2DataSource.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
         dataSource = h2DataSource;
         createLoginLogTable();
+        createUserAndOrganizationTables();
         MybatisSqlSessionFactoryBean factoryBean = new MybatisSqlSessionFactoryBean();
         factoryBean.setDataSource(dataSource);
         SqlSessionFactory factory = factoryBean.getObject();
         factory.getConfiguration().setMapUnderscoreToCamelCase(true);
         factory.getConfiguration().addMapper(SysLoginLogMapper.class);
         SqlSessionTemplate template = new SqlSessionTemplate(factory);
-        service = new SystemLoginLogService(template.getMapper(SysLoginLogMapper.class));
+        dataScopeResolver = Mockito.mock(DataScopeResolver.class);
+        currentUser(CURRENT_USER_ID);
+        whenResolverReturns(DataScope.ALL);
+        service = new SystemLoginLogService(
+                template.getMapper(SysLoginLogMapper.class),
+                dataScopeResolver
+        );
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -85,6 +109,83 @@ class SystemLoginLogServiceTest {
                 "Mozilla/5.0",
                 "2026-11-24T10:00"
         ));
+    }
+
+    @Test
+    void allScopeReturnsAllLoginLogsIncludingUnknownUserRows() {
+        seedScopedLoginFixture();
+        whenResolverReturns(DataScope.ALL);
+
+        PageResult<LoginLogResponse> result = service.pageLoginLogs(pageRequest());
+
+        assertThat(result.getTotal()).isEqualTo(5);
+        assertThat(result.getRecords())
+                .extracting(LoginLogResponse::id)
+                .containsExactly("900", "53", "52", "51", "50");
+    }
+
+    @Test
+    void selfScopeReturnsOnlyCurrentUsersLoginLogs() {
+        seedScopedLoginFixture();
+        whenResolverReturns(DataScope.SELF);
+
+        PageResult<LoginLogResponse> result = service.pageLoginLogs(pageRequest());
+
+        assertThat(result.getTotal()).isEqualTo(1);
+        assertThat(result.getRecords())
+                .extracting(LoginLogResponse::id)
+                .containsExactly("50");
+        assertThat(result.getRecords().get(0).userId()).isEqualTo("50");
+    }
+
+    @Test
+    void orgOnlyScopeReturnsOnlyLogsForUsersInCurrentOrganization() {
+        seedScopedLoginFixture();
+        whenResolverReturns(DataScope.ORG_ONLY);
+
+        PageResult<LoginLogResponse> result = service.pageLoginLogs(pageRequest());
+
+        assertThat(result.getTotal()).isEqualTo(2);
+        assertThat(result.getRecords())
+                .extracting(LoginLogResponse::id)
+                .containsExactly("51", "50");
+    }
+
+    @Test
+    void orgAndChildrenScopeReturnsLogsForCurrentAndDescendantOrganizations() {
+        seedScopedLoginFixture();
+        whenResolverReturns(DataScope.ORG_AND_CHILDREN);
+
+        PageResult<LoginLogResponse> result = service.pageLoginLogs(pageRequest());
+
+        assertThat(result.getTotal()).isEqualTo(3);
+        assertThat(result.getRecords())
+                .extracting(LoginLogResponse::id)
+                .containsExactly("52", "51", "50");
+    }
+
+    @Test
+    void unknownUserRowsAreVisibleOnlyToAllScope() {
+        seedScopedLoginFixture();
+
+        for (DataScope scope : List.of(
+                DataScope.ORG_AND_CHILDREN,
+                DataScope.ORG_ONLY,
+                DataScope.SELF
+        )) {
+            whenResolverReturns(scope);
+            PageResult<LoginLogResponse> result = service.pageLoginLogs(pageRequest());
+
+            assertThat(result.getRecords())
+                    .extracting(LoginLogResponse::id)
+                    .as("scope %s must exclude null user_id rows", scope)
+                    .doesNotContain("900");
+        }
+
+        whenResolverReturns(DataScope.ALL);
+        assertThat(service.pageLoginLogs(pageRequest()).getRecords())
+                .extracting(LoginLogResponse::id)
+                .contains("900");
     }
 
     @Test
@@ -214,6 +315,132 @@ class SystemLoginLogServiceTest {
                     )
                     """);
         }
+    }
+
+    private void createUserAndOrganizationTables() throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            statement.execute("""
+                    CREATE TABLE sys_org (
+                      id BIGINT NOT NULL PRIMARY KEY,
+                      path VARCHAR(255) NOT NULL
+                    )
+                    """);
+            statement.execute("""
+                    CREATE TABLE sys_user (
+                      id BIGINT NOT NULL PRIMARY KEY,
+                      org_id BIGINT NULL
+                    )
+                    """);
+        }
+    }
+
+    private void seedScopedLoginFixture() {
+        insertOrg(ROOT_ORG_ID, ROOT_ORG_PATH);
+        insertOrg(CHILD_ORG_ID, ROOT_ORG_PATH + CHILD_ORG_ID + "/");
+        insertOrg(12L, "/outside/");
+        insertUser(CURRENT_USER_ID, ROOT_ORG_ID);
+        insertUser(51L, ROOT_ORG_ID);
+        insertUser(52L, CHILD_ORG_ID);
+        insertUser(53L, 12L);
+
+        insertLogin(
+                CURRENT_USER_ID,
+                "current",
+                CURRENT_USER_ID,
+                "SUCCESS",
+                null,
+                "127.0.0.1",
+                "Agent current",
+                LOGIN_AT
+        );
+        insertLogin(
+                51L,
+                "root-peer",
+                51L,
+                "SUCCESS",
+                null,
+                "127.0.0.1",
+                "Agent root",
+                LOGIN_AT.plusNanos(1)
+        );
+        insertLogin(
+                52L,
+                "child-user",
+                52L,
+                "SUCCESS",
+                null,
+                "127.0.0.1",
+                "Agent child",
+                LOGIN_AT.plusNanos(2)
+        );
+        insertLogin(
+                53L,
+                "outside-user",
+                53L,
+                "SUCCESS",
+                null,
+                "127.0.0.1",
+                "Agent outside",
+                LOGIN_AT.plusNanos(3)
+        );
+        insertLogin(
+                900L,
+                "unknown-user",
+                null,
+                "FAILED",
+                "User does not exist",
+                "127.0.0.1",
+                "Agent unknown",
+                LOGIN_AT.plusNanos(4)
+        );
+    }
+
+    private void insertOrg(Long id, String path) {
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement("""
+                        INSERT INTO sys_org(id, path) VALUES (?, ?)
+                        """)) {
+            statement.setLong(1, id);
+            statement.setString(2, path);
+            assertThat(statement.executeUpdate()).isEqualTo(1);
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Could not seed organization", exception);
+        }
+    }
+
+    private void insertUser(Long id, Long orgId) {
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement("""
+                        INSERT INTO sys_user(id, org_id) VALUES (?, ?)
+                        """)) {
+            statement.setLong(1, id);
+            statement.setLong(2, orgId);
+            assertThat(statement.executeUpdate()).isEqualTo(1);
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Could not seed user", exception);
+        }
+    }
+
+    private LoginLogPageRequest pageRequest() {
+        return new LoginLogPageRequest(null, null, null, null, 1L, 20L);
+    }
+
+    private void whenResolverReturns(DataScope scope) {
+        Mockito.when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(new DataScopeContext(
+                        CURRENT_USER_ID,
+                        ROOT_ORG_ID,
+                        ROOT_ORG_PATH,
+                        scope
+                ));
+    }
+
+    private void currentUser(Long userId) {
+        SecurityContextHolder.getContext().setAuthentication(new MeridianAuthenticationToken(
+                new CurrentPrincipal(userId, "current"),
+                List.of()
+        ));
     }
 
     private void insertLogin(
