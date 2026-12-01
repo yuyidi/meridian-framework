@@ -62,6 +62,18 @@ class WebIntegrationTest {
         }
 
         @Test
+        void invalidDataScopeEnumReturnsUnifiedValidationError() throws Exception {
+            mockMvc.perform(post("/test/errors/data-scope")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"dataScope\":\"INVALID\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_0002"))
+                .andExpect(jsonPath("$.message").value("Request body is not readable"))
+                .andExpect(jsonPath("$.data").doesNotExist())
+                .andExpect(jsonPath("$.traceId").doesNotExist());
+        }
+
+        @Test
         void unreadableJsonReturnsUnifiedValidationError() throws Exception {
             mockMvc.perform(post("/test/errors/validation")
                     .contentType(MediaType.APPLICATION_JSON)
@@ -174,12 +186,27 @@ class WebIntegrationTest {
             return request.name();
         }
 
+        @PostMapping(path = "/test/errors/data-scope", consumes = MediaType.APPLICATION_JSON_VALUE)
+        String dataScope(@Valid @RequestBody DataScopeRequest request) {
+            return request.dataScope().name();
+        }
+
         @PostMapping("/test/errors/unexpected")
         String unexpected() {
             throw new IllegalStateException("internal stack trace must not be exposed");
         }
 
         record SampleRequest(@NotBlank String name) {
+        }
+
+        record DataScopeRequest(DataScope dataScope) {
+        }
+
+        enum DataScope {
+            ALL,
+            ORG_AND_CHILDREN,
+            ORG_ONLY,
+            SELF
         }
     }
 }

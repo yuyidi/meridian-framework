@@ -18,6 +18,8 @@ import com.meridian.modules.system.entity.SysRoleEntity;
 import com.meridian.modules.system.mapper.SysRoleMapper;
 import com.meridian.modules.system.model.DataScope;
 import com.meridian.modules.system.web.RoleController;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.exc.MismatchedInputException;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.Result;
@@ -191,6 +193,27 @@ class SystemRoleAdminServiceTest {
                     assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
                     assertThat(exception.getMessage()).contains("Unknown data scope code: 99");
                 });
+    }
+
+    @Test
+    void invalidDataScopeTextCannotDeserializeIntoRoleRequests() {
+        ObjectMapper objectMapper = new ObjectMapper();
+
+        assertThatThrownBy(() -> objectMapper.readValue(
+                """
+                {"name":"Operator","code":"OPERATOR","status":1,"dataScope":"INVALID"}
+                """,
+                RoleCreateRequest.class))
+                .isInstanceOf(MismatchedInputException.class)
+                .hasMessageContaining("INVALID");
+
+        assertThatThrownBy(() -> objectMapper.readValue(
+                """
+                {"name":"Operator","status":1,"dataScope":"INVALID"}
+                """,
+                RoleUpdateRequest.class))
+                .isInstanceOf(MismatchedInputException.class)
+                .hasMessageContaining("INVALID");
     }
 
     @Test
