@@ -29,8 +29,8 @@ vi.mock('@/api/system/menu', () => ({
 }));
 
 const roles: RoleSummaryResponse[] = [
-  { id: '2', name: '普通用户', code: 'USER', status: 1 },
-  { id: '30', name: '运营', code: 'OPERATOR', status: 1 },
+  { id: '2', name: '普通用户', code: 'USER', status: 1, dataScope: 'SELF' },
+  { id: '30', name: '运营', code: 'OPERATOR', status: 1, dataScope: 'ORG_ONLY' },
 ];
 
 const childMenu: MenuDetailResponse = {
@@ -194,6 +194,7 @@ describe('RoleManagementPage', () => {
       code: 'OPERATOR',
       description: null,
       status: 1,
+      dataScope: 'ALL',
       createdAt: null,
     });
 
@@ -216,6 +217,7 @@ describe('RoleManagementPage', () => {
       code: 'OPERATOR',
       description: 'Updated',
       status: 1,
+      dataScope: 'ORG_AND_CHILDREN',
       createdAt: null,
     });
     await wrapper.find('[data-testid="edit-role-30"]').trigger('click');

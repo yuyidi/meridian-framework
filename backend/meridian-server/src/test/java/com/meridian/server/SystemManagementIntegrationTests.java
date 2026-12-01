@@ -145,6 +145,7 @@ class SystemManagementIntegrationTests {
         JsonNode listedRole = findChildByField(data(roleListResult), "id", roleId);
         assertThat(listedRole.path("name").asText()).isEqualTo("System Integration Role");
         assertThat(listedRole.path("code").asText()).isEqualTo("SYSTEM_MGMT_INTEGRATION");
+        assertThat(listedRole.path("dataScope").asText()).isEqualTo("SELF");
 
         putOk(
                         "/api/system/roles/" + roleId,

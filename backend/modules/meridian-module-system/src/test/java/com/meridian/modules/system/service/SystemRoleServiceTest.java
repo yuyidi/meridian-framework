@@ -9,6 +9,7 @@ import com.meridian.modules.system.entity.SysRoleEntity;
 import com.meridian.modules.system.mapper.SysMenuMapper;
 import com.meridian.modules.system.mapper.SysRoleMapper;
 import com.meridian.modules.system.mapper.SysRoleMenuMapper;
+import com.meridian.modules.system.model.DataScope;
 import com.meridian.modules.system.model.MenuNode;
 import com.meridian.modules.system.web.MenuAdminController;
 import com.meridian.modules.system.web.RoleController;
@@ -73,8 +74,9 @@ class SystemRoleServiceTest {
     }
 
     @Test
-    void roleSelectorExcludesDeletedAndDisabledRoles() {
+    void roleSelectorExcludesDeletedAndDisabledRolesAndMapsDataScope() {
         SysRoleEntity active = role(9L, "Operator", "OPERATOR", 1, 0);
+        active.setDataScope(DataScope.ORG_AND_CHILDREN.getCode());
         SysRoleEntity disabled = role(10L, "Disabled", "DISABLED", 0, 0);
         SysRoleEntity deleted = role(11L, "Deleted", "DELETED", 1, 1);
         when(roleMapper.selectAdministrationRoles()).thenReturn(List.of(active, disabled, deleted));
@@ -83,7 +85,13 @@ class SystemRoleServiceTest {
 
         assertThat(roles)
                 .singleElement()
-                .isEqualTo(new RoleSummaryResponse("9", "Operator", "OPERATOR", 1));
+                .isEqualTo(new RoleSummaryResponse(
+                        "9",
+                        "Operator",
+                        "OPERATOR",
+                        1,
+                        DataScope.ORG_AND_CHILDREN
+                ));
     }
 
     @Test

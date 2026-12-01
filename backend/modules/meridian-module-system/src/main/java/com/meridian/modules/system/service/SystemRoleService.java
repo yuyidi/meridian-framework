@@ -8,6 +8,7 @@ import com.meridian.modules.system.entity.SysRoleEntity;
 import com.meridian.modules.system.mapper.SysMenuMapper;
 import com.meridian.modules.system.mapper.SysRoleMapper;
 import com.meridian.modules.system.mapper.SysRoleMenuMapper;
+import com.meridian.modules.system.model.DataScope;
 import com.meridian.modules.system.model.MenuNode;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
@@ -126,7 +127,8 @@ public class SystemRoleService {
                 String.valueOf(role.getId()),
                 role.getName(),
                 role.getCode(),
-                role.getStatus()
+                role.getStatus(),
+                DataScope.fromCode(role.getDataScope())
         );
     }
 

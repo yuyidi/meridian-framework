@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   ROLE_DATA_SCOPES,
   assignRoleMenus,
@@ -11,6 +11,7 @@ import {
 import { http } from '../http';
 import type {
   RoleCreateRequest,
+  RoleDataScope,
   RoleDetailResponse,
   RoleSummaryResponse,
   RoleUpdateRequest,
@@ -55,6 +56,13 @@ describe('role api', () => {
       'ORG_ONLY',
       'SELF',
     ]);
+  });
+
+  it('requires dataScope on role responses and keeps requests optional', () => {
+    expectTypeOf<RoleSummaryResponse['dataScope']>().toEqualTypeOf<RoleDataScope>();
+    expectTypeOf<RoleDetailResponse['dataScope']>().toEqualTypeOf<RoleDataScope>();
+    expectTypeOf<RoleCreateRequest['dataScope']>().toEqualTypeOf<RoleDataScope | undefined>();
+    expectTypeOf<RoleUpdateRequest['dataScope']>().toEqualTypeOf<RoleDataScope | undefined>();
   });
 
   it('loads and unwraps roles', async () => {

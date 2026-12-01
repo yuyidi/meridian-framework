@@ -167,8 +167,8 @@ describe('UserManagementPage', () => {
       size: 20,
     });
     vi.mocked(loadRoles).mockResolvedValue([
-      { id: '1', name: '超级管理员', code: 'SUPER_ADMIN', status: 1 },
-      { id: '2', name: '普通用户', code: 'USER', status: 1 },
+      { id: '1', name: '超级管理员', code: 'SUPER_ADMIN', status: 1, dataScope: 'ALL' },
+      { id: '2', name: '普通用户', code: 'USER', status: 1, dataScope: 'SELF' },
     ]);
     vi.mocked(loadOrganizations).mockResolvedValue([{
       id: '1',

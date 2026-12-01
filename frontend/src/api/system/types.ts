@@ -79,7 +79,7 @@ export interface RoleSummaryResponse {
   name: string;
   code: string;
   status: number;
-  dataScope?: RoleDataScope;
+  dataScope: RoleDataScope;
 }
 
 export interface RoleDetailResponse extends RoleSummaryResponse {
