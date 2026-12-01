@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.meridian.modules.system.entity.SysUserEntity;
+import com.meridian.modules.system.model.DataScopeContext;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
@@ -36,23 +37,34 @@ public interface SysUserMapper extends BaseMapper<SysUserEntity> {
 
     @Select("""
             <script>
-            SELECT * FROM sys_user
-            WHERE deleted = 0
+            SELECT u.* FROM sys_user u
+            LEFT JOIN sys_org o ON o.id = u.org_id AND o.deleted = 0
+            WHERE u.deleted = 0
             <if test="status != null">
-              AND status = #{status}
+              AND u.status = #{status}
             </if>
             <if test="keyword != null and keyword != ''">
-              AND (username LIKE CONCAT('%', #{keyword}, '%')
-                OR nickname LIKE CONCAT('%', #{keyword}, '%')
-                OR email LIKE CONCAT('%', #{keyword}, '%')
-                OR phone LIKE CONCAT('%', #{keyword}, '%'))
+              AND (u.username LIKE CONCAT('%', #{keyword}, '%')
+                OR u.nickname LIKE CONCAT('%', #{keyword}, '%')
+                OR u.email LIKE CONCAT('%', #{keyword}, '%')
+                OR u.phone LIKE CONCAT('%', #{keyword}, '%'))
             </if>
-            ORDER BY id DESC
+            <if test="scope.scope.name() == 'ORG_AND_CHILDREN'">
+              AND o.path LIKE CONCAT(#{scope.orgPath}, '%')
+            </if>
+            <if test="scope.scope.name() == 'ORG_ONLY'">
+              AND u.org_id = #{scope.orgId}
+            </if>
+            <if test="scope.scope.name() == 'SELF'">
+              AND u.id = #{scope.userId}
+            </if>
+            ORDER BY u.id DESC
             </script>
             """)
     IPage<SysUserEntity> selectAdministrationUsers(
             Page<SysUserEntity> page,
             @Param("keyword") String keyword,
-            @Param("status") Integer status
+            @Param("status") Integer status,
+            @Param("scope") DataScopeContext scope
     );
 }

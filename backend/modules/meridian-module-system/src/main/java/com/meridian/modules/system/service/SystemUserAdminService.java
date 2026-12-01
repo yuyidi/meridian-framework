@@ -18,6 +18,7 @@ import com.meridian.modules.system.mapper.SysOrgMapper;
 import com.meridian.modules.system.mapper.SysRoleMapper;
 import com.meridian.modules.system.mapper.SysUserMapper;
 import com.meridian.modules.system.mapper.SysUserRoleMapper;
+import com.meridian.modules.system.model.DataScopeContext;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
@@ -47,6 +48,8 @@ public class SystemUserAdminService {
     private final SysRoleMapper roleMapper;
     private final SysUserRoleMapper userRoleMapper;
     private final SystemPermissionService permissionService;
+    private final DataScopeResolver dataScopeResolver;
+    private final DataScopeGuard dataScopeGuard;
     private final SysOrgMapper orgMapper;
     private final PasswordEncoder passwordEncoder;
     private final TransactionTemplate transactionTemplate;
@@ -56,6 +59,8 @@ public class SystemUserAdminService {
             SysRoleMapper roleMapper,
             SysUserRoleMapper userRoleMapper,
             SystemPermissionService permissionService,
+            DataScopeResolver dataScopeResolver,
+            DataScopeGuard dataScopeGuard,
             SysOrgMapper orgMapper,
             PasswordEncoder passwordEncoder,
             @Value("${meridian.security.initial-admin.username:admin}") String builtInAdminUsername,
@@ -65,6 +70,8 @@ public class SystemUserAdminService {
         this.roleMapper = roleMapper;
         this.userRoleMapper = userRoleMapper;
         this.permissionService = permissionService;
+        this.dataScopeResolver = dataScopeResolver;
+        this.dataScopeGuard = dataScopeGuard;
         this.orgMapper = orgMapper;
         this.passwordEncoder = passwordEncoder;
         this.builtInAdminUsername = builtInAdminUsername == null || builtInAdminUsername.isBlank()
@@ -74,12 +81,18 @@ public class SystemUserAdminService {
     }
 
     public UserDetailResponse detail(Long userId) {
+        DataScopeContext scope = currentDataScope();
         SysUserEntity user = requireExistingUser(userId);
+        requireUserInScope(scope, user);
         return toUserDetailResponse(user);
     }
 
     public UserDetailResponse create(UserCreateRequest request) {
-        Long currentUserId = currentUserId();
+        DataScopeContext scope = currentDataScope();
+        Long currentUserId = scope.userId();
+        Long orgId = parseId(request.orgId(), "Organization ID");
+        SysOrgEntity organization = requireActiveOrg(orgId);
+        dataScopeGuard.requireOrganizationInScope(scope, organization);
         String username = request.username();
         if (userMapper.countDuplicateUsername(username, null) > 0) {
             throw new BusinessException(
@@ -87,7 +100,6 @@ public class SystemUserAdminService {
                     "Username already exists: " + username
             );
         }
-        requireActiveOrg(parseId(request.orgId(), "Organization ID"));
         LinkedHashSet<Long> requestedRoleIds = normalizeRoleIds(parseRoleIds(request.roleIds()));
         Map<Long, SysRoleEntity> availableRoles = requireActiveRoles(requestedRoleIds);
         enforceRoleTransition(currentUserId, IdWorker.getId(), requestIncludesSuperAdmin(availableRoles), false);
@@ -100,7 +112,7 @@ public class SystemUserAdminService {
         user.setNickname(request.nickname());
         user.setEmail(request.email());
         user.setPhone(request.phone());
-        user.setOrgId(parseId(request.orgId(), "Organization ID"));
+        user.setOrgId(orgId);
         user.setStatus(request.status());
         user.setRemark(request.remark());
         user.setCreatedAt(LocalDateTime.now());
@@ -113,10 +125,13 @@ public class SystemUserAdminService {
     }
 
     public UserDetailResponse update(Long userId, UserUpdateRequest request) {
-        Long currentUserId = currentUserId();
+        DataScopeContext scope = currentDataScope();
+        Long currentUserId = scope.userId();
         SysUserEntity user = requireExistingUser(userId);
+        requireUserInScope(scope, user);
         Long orgId = parseId(request.orgId(), "Organization ID");
-        requireActiveOrg(orgId);
+        SysOrgEntity organization = requireActiveOrg(orgId);
+        dataScopeGuard.requireOrganizationInScope(scope, organization);
         LinkedHashSet<Long> requestedRoleIds = normalizeRoleIds(parseRoleIds(request.roleIds()));
         Map<Long, SysRoleEntity> availableRoles = requireActiveRoles(requestedRoleIds);
         enforceRoleTransition(
@@ -147,8 +162,10 @@ public class SystemUserAdminService {
     }
 
     public void delete(Long userId) {
-        Long currentUserId = currentUserId();
+        DataScopeContext scope = currentDataScope();
+        Long currentUserId = scope.userId();
         SysUserEntity user = requireExistingUser(userId);
+        requireUserInScope(scope, user);
         if (Objects.equals(currentUserId, userId)) {
             throw new BusinessException(StandardErrorCode.COMMON_VALIDATION_ERROR, "A user cannot delete their own account");
         }
@@ -165,8 +182,10 @@ public class SystemUserAdminService {
     }
 
     public void changeStatus(Long userId, UserStatusRequest request) {
-        Long currentUserId = currentUserId();
+        DataScopeContext scope = currentDataScope();
+        Long currentUserId = scope.userId();
         SysUserEntity user = requireExistingUser(userId);
+        requireUserInScope(scope, user);
         requireValidStatus(request.status());
         if (request.status() == 0) {
             if (Objects.equals(currentUserId, userId)) {
@@ -192,8 +211,10 @@ public class SystemUserAdminService {
     }
 
     public void resetPassword(Long userId, UserResetPasswordRequest request) {
-        Long currentUserId = currentUserId();
+        DataScopeContext scope = currentDataScope();
+        Long currentUserId = scope.userId();
         SysUserEntity user = requireExistingUser(userId);
+        requireUserInScope(scope, user);
         requireValidNewPassword(request.password(), user.getUsername());
         if (isBuiltInAdmin(user) && !permissionService.isSuperAdmin(currentUserId)) {
             throw new BusinessException(
@@ -213,12 +234,14 @@ public class SystemUserAdminService {
     }
 
     public PageResult<UserPageResponse> pageUsers(UserPageRequest request) {
+        DataScopeContext scope = currentDataScope();
         String keyword = normalizeKeyword(request.keyword());
         Page<SysUserEntity> page = new Page<>(request.normalizedPage(), request.normalizedSize());
         IPage<SysUserEntity> result = userMapper.selectAdministrationUsers(
                 page,
                 keyword,
-                request.status()
+                request.status(),
+                scope
         );
         List<UserPageResponse> responses = result.getRecords().stream()
                 .map(this::toUserPageResponse)
@@ -240,9 +263,11 @@ public class SystemUserAdminService {
     }
 
     public void assignUserRoles(Long userId, Set<Long> roleIds) {
-        Long currentUserId = currentUserId();
+        DataScopeContext scope = currentDataScope();
+        Long currentUserId = scope.userId();
         LinkedHashSet<Long> requestedRoleIds = normalizeRoleIds(roleIds);
-        requireActiveUser(userId);
+        SysUserEntity targetUser = requireActiveUser(userId);
+        requireUserInScope(scope, targetUser);
         Map<Long, SysRoleEntity> availableRoles = requireActiveRoles(requestedRoleIds);
 
         boolean requestIncludesSuperAdmin = availableRoles.values().stream()
@@ -311,7 +336,7 @@ public class SystemUserAdminService {
         return user;
     }
 
-    private void requireActiveOrg(Long orgId) {
+    private SysOrgEntity requireActiveOrg(Long orgId) {
         SysOrgEntity org = orgMapper.selectById(orgId);
         if (org == null || !Objects.equals(org.getDeleted(), 0) || !Objects.equals(org.getStatus(), 1)) {
             throw new BusinessException(
@@ -320,6 +345,7 @@ public class SystemUserAdminService {
                     404
             );
         }
+        return org;
     }
 
     private boolean isBuiltInAdmin(SysUserEntity user) {
@@ -377,6 +403,17 @@ public class SystemUserAdminService {
             );
         }
         return user;
+    }
+
+    private void requireUserInScope(DataScopeContext scope, SysUserEntity user) {
+        SysOrgEntity targetOrganization = user.getOrgId() == null
+                ? null
+                : orgMapper.selectById(user.getOrgId());
+        dataScopeGuard.requireUserInScope(scope, user, targetOrganization);
+    }
+
+    private DataScopeContext currentDataScope() {
+        return dataScopeResolver.resolve(currentUserId());
     }
 
     private Map<Long, SysRoleEntity> requireActiveRoles(Set<Long> requestedRoleIds) {

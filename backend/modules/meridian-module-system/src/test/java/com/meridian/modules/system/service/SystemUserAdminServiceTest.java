@@ -17,6 +17,8 @@ import com.meridian.modules.system.mapper.SysOrgMapper;
 import com.meridian.modules.system.mapper.SysRoleMapper;
 import com.meridian.modules.system.mapper.SysUserMapper;
 import com.meridian.modules.system.mapper.SysUserRoleMapper;
+import com.meridian.modules.system.model.DataScope;
+import com.meridian.modules.system.model.DataScopeContext;
 import com.meridian.modules.system.web.UserAdminController;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
@@ -79,6 +81,7 @@ class SystemUserAdminServiceTest {
     private SysUserRoleMapper userRoleMapper;
     private SysOrgMapper orgMapper;
     private SystemPermissionService permissionService;
+    private DataScopeResolver dataScopeResolver;
     private PasswordEncoder passwordEncoder;
     private PlatformTransactionManager transactionManager;
     private TransactionTemplate transactionTemplate;
@@ -91,6 +94,7 @@ class SystemUserAdminServiceTest {
         userRoleMapper = Mockito.mock(SysUserRoleMapper.class);
         orgMapper = Mockito.mock(SysOrgMapper.class);
         permissionService = Mockito.mock(SystemPermissionService.class);
+        dataScopeResolver = Mockito.mock(DataScopeResolver.class);
         passwordEncoder = new BCryptPasswordEncoder();
         transactionManager = Mockito.mock(PlatformTransactionManager.class);
         transactionTemplate = new TransactionTemplate(transactionManager);
@@ -99,11 +103,16 @@ class SystemUserAdminServiceTest {
                 roleMapper,
                 userRoleMapper,
                 permissionService,
+                dataScopeResolver,
+                new DataScopeGuard(),
                 orgMapper,
                 passwordEncoder,
                 BUILT_IN_ADMIN_USERNAME,
                 transactionTemplate
         );
+        currentUser(CURRENT_USER_ID);
+        when(dataScopeResolver.resolve(anyLong())).thenAnswer(invocation ->
+                new DataScopeContext(invocation.getArgument(0), 7L, "/root", DataScope.ALL));
     }
 
     @AfterEach
@@ -116,7 +125,7 @@ class SystemUserAdminServiceTest {
         Page<SysUserEntity> mapperPage = new Page<>(3L, 2L);
         mapperPage.setRecords(List.of(user(TARGET_USER_ID, "alice", "Alice", 1)));
         mapperPage.setTotal(11);
-        when(userMapper.selectAdministrationUsers(any(), eq("alice"), eq(0))).thenReturn(mapperPage);
+        when(userMapper.selectAdministrationUsers(any(), eq("alice"), eq(0), any())).thenReturn(mapperPage);
 
         PageResult<UserPageResponse> result = service.pageUsers(
                 new UserPageRequest("  alice  ", 0, 3L, 2L));
@@ -129,7 +138,8 @@ class SystemUserAdminServiceTest {
         verify(userMapper).selectAdministrationUsers(
                 argThat(page -> page.getCurrent() == 3 && page.getSize() == 2),
                 eq("alice"),
-                eq(0)
+                eq(0),
+                eq(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.ALL))
         );
     }
 
@@ -140,7 +150,7 @@ class SystemUserAdminServiceTest {
         maskedUser.setPhone("13812345678");
         Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
         mapperPage.setRecords(List.of(maskedUser));
-        when(userMapper.selectAdministrationUsers(any(), eq("bob"), eq(0))).thenReturn(mapperPage);
+        when(userMapper.selectAdministrationUsers(any(), eq("bob"), eq(0), any())).thenReturn(mapperPage);
 
         PageResult<UserPageResponse> result = service.pageUsers(new UserPageRequest("bob", 0, 1L, 20L));
 
@@ -159,7 +169,7 @@ class SystemUserAdminServiceTest {
         shortPhoneUser.setPhone("1234567");
         Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
         mapperPage.setRecords(List.of(shortEmailUser, nullContactUser, shortPhoneUser));
-        when(userMapper.selectAdministrationUsers(any(), eq("short"), eq(0))).thenReturn(mapperPage);
+        when(userMapper.selectAdministrationUsers(any(), eq("short"), eq(0), any())).thenReturn(mapperPage);
 
         PageResult<UserPageResponse> result = service.pageUsers(new UserPageRequest("short", 0, 1L, 20L));
 
@@ -169,6 +179,196 @@ class SystemUserAdminServiceTest {
                         org.assertj.core.groups.Tuple.tuple(null, null),
                         org.assertj.core.groups.Tuple.tuple("s***@example.com", "1******")
                 );
+    }
+
+    @Test
+    void userPagePassesResolvedAllScopeToMapper() {
+        when(dataScopeResolver.resolve(anyLong())).thenAnswer(invocation ->
+                new DataScopeContext(invocation.getArgument(0), 7L, "/root", DataScope.ALL));
+        Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
+        when(userMapper.selectAdministrationUsers(any(), isNull(), isNull(), any())).thenReturn(mapperPage);
+
+        service.pageUsers(new UserPageRequest(null, null, 1L, 20L));
+
+        verify(userMapper).selectAdministrationUsers(
+                any(),
+                isNull(),
+                isNull(),
+                eq(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.ALL))
+        );
+    }
+
+    @Test
+    void userPagePassesOrgAndChildrenScopeToMapper() {
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.ORG_AND_CHILDREN));
+        Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
+        when(userMapper.selectAdministrationUsers(any(), isNull(), isNull(), any())).thenReturn(mapperPage);
+
+        service.pageUsers(new UserPageRequest(null, null, 1L, 20L));
+
+        verify(userMapper).selectAdministrationUsers(
+                any(),
+                isNull(),
+                isNull(),
+                eq(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.ORG_AND_CHILDREN))
+        );
+    }
+
+    @Test
+    void userPagePassesOrgOnlyScopeToMapper() {
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.ORG_ONLY));
+        Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
+        when(userMapper.selectAdministrationUsers(any(), isNull(), isNull(), any())).thenReturn(mapperPage);
+
+        service.pageUsers(new UserPageRequest(null, null, 1L, 20L));
+
+        verify(userMapper).selectAdministrationUsers(
+                any(),
+                isNull(),
+                isNull(),
+                eq(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.ORG_ONLY))
+        );
+    }
+
+    @Test
+    void userPagePassesSelfScopeToMapper() {
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.SELF));
+        Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
+        when(userMapper.selectAdministrationUsers(any(), isNull(), isNull(), any())).thenReturn(mapperPage);
+
+        service.pageUsers(new UserPageRequest(null, null, 1L, 20L));
+
+        verify(userMapper).selectAdministrationUsers(
+                any(),
+                isNull(),
+                isNull(),
+                eq(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.SELF))
+        );
+    }
+
+    @Test
+    void detailRejectsTargetUserOutsideDataScope() {
+        arrangeCurrentUserOutsideTargetScope();
+
+        assertThatThrownBy(() -> service.detail(TARGET_USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                });
+
+        verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
+    void updateRejectsTargetUserOutsideDataScope() {
+        arrangeCurrentUserOutsideTargetScope();
+
+        assertThatThrownBy(() -> service.update(TARGET_USER_ID, updateRequest(Set.of("2"))))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                });
+
+        verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        verify(userRoleMapper, never()).deleteByUserId(anyLong());
+    }
+
+    @Test
+    void deleteRejectsTargetUserOutsideDataScope() {
+        arrangeCurrentUserOutsideTargetScope();
+
+        assertThatThrownBy(() -> service.delete(TARGET_USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                });
+
+        verify(userMapper, never()).deleteById(anyLong());
+    }
+
+    @Test
+    void statusChangeRejectsTargetUserOutsideDataScope() {
+        arrangeCurrentUserOutsideTargetScope();
+
+        assertThatThrownBy(() -> service.changeStatus(TARGET_USER_ID, new UserStatusRequest(0)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                });
+
+        verify(userMapper, never()).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
+    void passwordResetRejectsTargetUserOutsideDataScope() {
+        arrangeCurrentUserOutsideTargetScope();
+
+        assertThatThrownBy(() -> service.resetPassword(
+                TARGET_USER_ID,
+                new UserResetPasswordRequest("replacement-strong-password")
+        )).isInstanceOfSatisfying(BusinessException.class, exception -> {
+            assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+            assertThat(exception.getStatus()).isEqualTo(404);
+        });
+
+        verify(userMapper, never()).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
+    void roleAssignmentRejectsTargetUserOutsideDataScope() {
+        arrangeCurrentUserOutsideTargetScope();
+
+        assertThatThrownBy(() -> service.assignUserRoles(TARGET_USER_ID, Set.of(2L)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                });
+
+        verify(userRoleMapper, never()).deleteByUserId(anyLong());
+        verify(userRoleMapper, never()).insertAssignedRole(anyLong(), anyLong(), anyLong());
+    }
+
+    @Test
+    void createRejectsTargetOrganizationOutsideDataScope() {
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.ORG_ONLY));
+        when(orgMapper.selectById(8L)).thenReturn(activeOrg(8L, "Outside"));
+        when(userMapper.countDuplicateUsername("alice", null)).thenReturn(0L);
+        when(roleMapper.selectActiveRolesByIds(Set.of(2L))).thenReturn(List.of(role(2L, "USER")));
+
+        UserCreateRequest request = new UserCreateRequest(
+                "alice",
+                "Alice",
+                "different-strong-password",
+                "alice@example.com",
+                "13800000000",
+                "8",
+                Set.of("2"),
+                1,
+                "Created"
+        );
+
+        assertThatThrownBy(() -> service.create(request))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                });
+
+        verify(userMapper, never()).insert(any(SysUserEntity.class));
+        verify(userRoleMapper, never()).insertAssignedRole(anyLong(), anyLong(), anyLong());
+    }
+
+    private void arrangeCurrentUserOutsideTargetScope() {
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.ORG_ONLY));
+        SysUserEntity target = user(TARGET_USER_ID, "target", "Target", 1);
+        target.setOrgId(8L);
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(target);
+        when(userMapper.selectById(TARGET_USER_ID)).thenReturn(target);
+        when(orgMapper.selectById(8L)).thenReturn(activeOrg(8L, "Outside"));
     }
 
     @Test
@@ -199,7 +399,7 @@ class SystemUserAdminServiceTest {
 
         assertThatThrownBy(() -> service.assignUserRoles(404L, Set.of(2L)))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
-                    assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_NOT_FOUND);
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
                 });
 
@@ -414,6 +614,7 @@ class SystemUserAdminServiceTest {
     @Test
     void createRejectsDuplicateUsernameBeforeSavingAnything() {
         currentUser(CURRENT_USER_ID);
+        when(orgMapper.selectById(7L)).thenReturn(activeOrg());
         when(userMapper.countDuplicateUsername("alice", null)).thenReturn(1L);
 
         assertThatThrownBy(() -> service.create(createRequest("alice", Set.of("2"))))
@@ -583,6 +784,8 @@ class SystemUserAdminServiceTest {
                 roleMapper,
                 userRoleMapper,
                 permissionService,
+                dataScopeResolver,
+                new DataScopeGuard(),
                 orgMapper,
                 passwordEncoder,
                 "rbac-admin",
@@ -752,6 +955,7 @@ class SystemUserAdminServiceTest {
     @Test
     void createRejectsHistoricalSoftDeletedUsername() {
         currentUser(CURRENT_USER_ID);
+        when(orgMapper.selectById(7L)).thenReturn(activeOrg());
         when(userMapper.countDuplicateUsername("archived", null)).thenReturn(1L);
 
         assertThatThrownBy(() -> service.create(createRequest("archived", Set.of("2"))))
