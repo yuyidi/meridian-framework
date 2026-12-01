@@ -13,6 +13,14 @@ Milestone 4A provides the first complete management UI for:
 /system/orgs
 ```
 
+The system-management surface also includes global dictionary management at:
+
+```text
+/system/dicts
+```
+
+See [global-dictionary.md](global-dictionary.md) for its data model, API contracts, permissions, management page, and reusable selector.
+
 Milestone 4B adds:
 
 ```text

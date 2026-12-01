@@ -79,6 +79,8 @@ See [docs/authorization.md](docs/authorization.md) for the role/menu/permission 
 
 See [docs/system-management.md](docs/system-management.md) for organization, role, menu, user, configuration, login-log, and operation-log management.
 
+See [docs/global-dictionary.md](docs/global-dictionary.md) for the global dictionary data model, APIs, permissions, management page, and reusable `DictSelect`.
+
 ## Profile, configuration, and logs
 
 See [docs/profile-and-logs.md](docs/profile-and-logs.md) for system configuration, login/operation logs, profile editing, password change, and Playwright browser regression testing.
