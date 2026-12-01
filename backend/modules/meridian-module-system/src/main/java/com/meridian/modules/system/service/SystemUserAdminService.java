@@ -255,7 +255,9 @@ public class SystemUserAdminService {
     }
 
     public UserRolesResponse getUserRoles(Long userId) {
-        requireActiveUser(userId);
+        DataScopeContext scope = currentDataScope();
+        SysUserEntity targetUser = requireActiveUser(userId);
+        requireUserInScope(scope, targetUser);
         List<String> roleIds = userRoleMapper.selectRoleIdsByUserId(userId).stream()
                 .map(String::valueOf)
                 .toList();

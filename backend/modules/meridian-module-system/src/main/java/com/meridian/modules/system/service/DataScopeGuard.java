@@ -59,7 +59,7 @@ public class DataScopeGuard {
     private BusinessException outsideScope() {
         return new BusinessException(
                 StandardErrorCode.COMMON_NOT_FOUND,
-                "User is outside the current data scope",
+                "Data not found",
                 404
         );
     }

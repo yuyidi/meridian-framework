@@ -257,6 +257,7 @@ class SystemUserAdminServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
                 });
 
         verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
@@ -270,9 +271,10 @@ class SystemUserAdminServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
                 });
 
-        verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        verify(userMapper, never()).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
         verify(userRoleMapper, never()).deleteByUserId(anyLong());
     }
 
@@ -284,6 +286,7 @@ class SystemUserAdminServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
                 });
 
         verify(userMapper, never()).deleteById(anyLong());
@@ -297,6 +300,7 @@ class SystemUserAdminServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
                 });
 
         verify(userMapper, never()).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
@@ -312,6 +316,7 @@ class SystemUserAdminServiceTest {
         )).isInstanceOfSatisfying(BusinessException.class, exception -> {
             assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
             assertThat(exception.getStatus()).isEqualTo(404);
+            assertThat(exception.getMessage()).isEqualTo("Data not found");
         });
 
         verify(userMapper, never()).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
@@ -325,6 +330,7 @@ class SystemUserAdminServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
                 });
 
         verify(userRoleMapper, never()).deleteByUserId(anyLong());
@@ -355,6 +361,7 @@ class SystemUserAdminServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
                 });
 
         verify(userMapper, never()).insert(any(SysUserEntity.class));
@@ -390,6 +397,21 @@ class SystemUserAdminServiceTest {
         UserRolesResponse response = service.getUserRoles(TARGET_USER_ID);
 
         assertThat(response).isEqualTo(new UserRolesResponse("60", List.of("2", "3")));
+    }
+
+    @Test
+    void getRolesRejectsTargetUserOutsideDataScopeWithoutReturningRoleIds() {
+        arrangeCurrentUserOutsideTargetScope();
+        when(userRoleMapper.selectRoleIdsByUserId(TARGET_USER_ID)).thenReturn(List.of(2L, 3L));
+
+        assertThatThrownBy(() -> service.getUserRoles(TARGET_USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
+                });
+
+        verify(userRoleMapper, never()).selectRoleIdsByUserId(TARGET_USER_ID);
     }
 
     @Test

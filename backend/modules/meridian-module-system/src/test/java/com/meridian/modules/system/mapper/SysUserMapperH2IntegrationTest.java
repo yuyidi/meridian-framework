@@ -2,7 +2,11 @@ package com.meridian.modules.system.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
+import com.meridian.modules.system.entity.SysUserEntity;
+import com.meridian.modules.system.model.DataScope;
+import com.meridian.modules.system.model.DataScopeContext;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
@@ -34,6 +38,42 @@ class SysUserMapperH2IntegrationTest {
     }
 
     @Test
+    void administrationUserScopesReturnExactRows() throws Exception {
+        MapperFixture fixture = createFixture();
+        insertOrg(fixture, 7L, null, "/root");
+        insertOrg(fixture, 8L, 7L, "/root/child");
+        insertOrg(fixture, 9L, null, "/sibling");
+        insertUser(fixture, 50L, "own", 1, 0, 7L);
+        insertUser(fixture, 60L, "descendant", 1, 0, 8L);
+        insertUser(fixture, 61L, "sibling", 1, 0, 9L);
+        insertUser(fixture, 62L, "without-org", 1, 0, null);
+        insertUser(fixture, 63L, "deleted", 1, 1, 7L);
+
+        assertThat(administrationUserIds(fixture, DataScope.ALL))
+                .containsExactly(62L, 61L, 60L, 50L);
+        assertThat(administrationUserIds(fixture, DataScope.ORG_AND_CHILDREN))
+                .containsExactly(60L, 50L);
+        assertThat(administrationUserIds(fixture, DataScope.ORG_ONLY))
+                .containsExactly(50L);
+        assertThat(administrationUserIds(fixture, DataScope.SELF))
+                .containsExactly(50L);
+    }
+
+    private List<Long> administrationUserIds(MapperFixture fixture, DataScope scope) {
+        return fixture.userMapper()
+                .selectAdministrationUsers(
+                        new Page<>(1L, 20L),
+                        null,
+                        null,
+                        new DataScopeContext(50L, 7L, "/root", scope)
+                )
+                .getRecords()
+                .stream()
+                .map(SysUserEntity::getId)
+                .toList();
+    }
+
+    @Test
     void superAdminRoleLookupIgnoresTargetUserStatus() throws Exception {
         MapperFixture fixture = createFixture();
         insertUser(fixture, 1L, "disabled-admin", 0, 0);
@@ -45,12 +85,18 @@ class SysUserMapperH2IntegrationTest {
         assertThat(codes).containsExactly("SUPER_ADMIN");
     }
 
-    private void insertUser(MapperFixture fixture, Long id, String username, Integer status, Integer deleted)
-            throws Exception {
+    private void insertUser(
+            MapperFixture fixture,
+            Long id,
+            String username,
+            Integer status,
+            Integer deleted,
+            Long organizationId
+    ) throws Exception {
         try (Connection connection = fixture.dataSource().getConnection();
                 PreparedStatement statement = connection.prepareStatement("""
-                        INSERT INTO sys_user(id, username, password_hash, nickname, status, deleted)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        INSERT INTO sys_user(id, username, password_hash, nickname, status, deleted, org_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         """)) {
             statement.setLong(1, id);
             statement.setString(2, username);
@@ -58,6 +104,34 @@ class SysUserMapperH2IntegrationTest {
             statement.setString(4, username);
             statement.setInt(5, status);
             statement.setInt(6, deleted);
+            if (organizationId == null) {
+                statement.setNull(7, java.sql.Types.BIGINT);
+            } else {
+                statement.setLong(7, organizationId);
+            }
+            assertThat(statement.executeUpdate()).isEqualTo(1);
+        }
+    }
+
+    private void insertUser(MapperFixture fixture, Long id, String username, Integer status, Integer deleted)
+            throws Exception {
+        insertUser(fixture, id, username, status, deleted, null);
+    }
+
+    private void insertOrg(MapperFixture fixture, Long id, Long parentId, String path) throws Exception {
+        try (Connection connection = fixture.dataSource().getConnection();
+                PreparedStatement statement = connection.prepareStatement("""
+                        INSERT INTO sys_org(id, parent_id, name, path, sort, status, deleted)
+                        VALUES (?, ?, ?, ?, 0, 1, 0)
+                        """)) {
+            statement.setLong(1, id);
+            if (parentId == null) {
+                statement.setNull(2, java.sql.Types.BIGINT);
+            } else {
+                statement.setLong(2, parentId);
+            }
+            statement.setString(3, path);
+            statement.setString(4, path);
             assertThat(statement.executeUpdate()).isEqualTo(1);
         }
     }
@@ -67,6 +141,17 @@ class SysUserMapperH2IntegrationTest {
         dataSource.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
         try (Connection connection = dataSource.getConnection();
                 Statement statement = connection.createStatement()) {
+            statement.execute("""
+                    CREATE TABLE sys_org (
+                      id BIGINT NOT NULL PRIMARY KEY,
+                      parent_id BIGINT NULL,
+                      name VARCHAR(128) NOT NULL,
+                      path VARCHAR(512) NOT NULL,
+                      sort INT NOT NULL DEFAULT 0,
+                      status TINYINT NOT NULL DEFAULT 1,
+                      deleted TINYINT NOT NULL DEFAULT 0
+                    )
+                    """);
             statement.execute("""
                     CREATE TABLE sys_user (
                       id BIGINT NOT NULL PRIMARY KEY,
