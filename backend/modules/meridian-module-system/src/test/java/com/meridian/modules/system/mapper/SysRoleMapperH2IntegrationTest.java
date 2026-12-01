@@ -131,6 +131,7 @@ class SysRoleMapperH2IntegrationTest {
                       updated_by BIGINT NULL,
                       updated_at TIMESTAMP NULL,
                       status TINYINT NOT NULL DEFAULT 1,
+                      data_scope TINYINT NOT NULL DEFAULT 4,
                       remark VARCHAR(500) NULL,
                       deleted TINYINT NOT NULL DEFAULT 0,
                       CONSTRAINT uk_sys_role_code UNIQUE(code)

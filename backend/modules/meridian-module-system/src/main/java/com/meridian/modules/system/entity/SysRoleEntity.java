@@ -19,6 +19,7 @@ public class SysRoleEntity {
     private Long updatedBy;
     private LocalDateTime updatedAt;
     private Integer status;
+    private Integer dataScope;
     private String remark;
     @TableLogic
     private Integer deleted;
@@ -93,6 +94,14 @@ public class SysRoleEntity {
 
     public void setStatus(Integer status) {
         this.status = status;
+    }
+
+    public Integer getDataScope() {
+        return dataScope;
+    }
+
+    public void setDataScope(Integer dataScope) {
+        this.dataScope = dataScope;
     }
 
     public String getRemark() {
