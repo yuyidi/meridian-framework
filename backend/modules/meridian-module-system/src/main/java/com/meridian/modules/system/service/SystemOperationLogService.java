@@ -4,11 +4,15 @@ import com.meridian.modules.system.dto.OperationLogPageRequest;
 import com.meridian.modules.system.dto.OperationLogResponse;
 import com.meridian.modules.system.entity.SysOperationLogEntity;
 import com.meridian.modules.system.mapper.SysOperationLogMapper;
+import com.meridian.modules.system.model.DataScopeContext;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
+import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,9 +20,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class SystemOperationLogService {
     private final SysOperationLogMapper operationLogMapper;
+    private final DataScopeResolver dataScopeResolver;
 
-    public SystemOperationLogService(SysOperationLogMapper operationLogMapper) {
+    public SystemOperationLogService(
+            SysOperationLogMapper operationLogMapper,
+            DataScopeResolver dataScopeResolver
+    ) {
         this.operationLogMapper = operationLogMapper;
+        this.dataScopeResolver = dataScopeResolver;
     }
 
     public PageResult<OperationLogResponse> pageOperationLogs(OperationLogPageRequest request) {
@@ -34,13 +43,15 @@ public class SystemOperationLogService {
         long page = Math.min(effectiveRequest.normalizedPage(), Integer.MAX_VALUE);
         long size = effectiveRequest.normalizedSize();
         long offset = (page - 1) * size;
+        DataScopeContext scope = currentDataScope();
         long total = operationLogMapper.countOperationLogs(
                 keyword,
                 module,
                 action,
                 traceId,
                 effectiveRequest.startTime(),
-                effectiveRequest.endTime()
+                effectiveRequest.endTime(),
+                scope
         );
         List<SysOperationLogEntity> logs = operationLogMapper.selectOperationLogs(
                 keyword,
@@ -49,6 +60,7 @@ public class SystemOperationLogService {
                 traceId,
                 effectiveRequest.startTime(),
                 effectiveRequest.endTime(),
+                scope,
                 size,
                 offset
         );
@@ -98,5 +110,21 @@ public class SystemOperationLogService {
 
     private String stringValue(Long value) {
         return value == null ? null : value.toString();
+    }
+
+    private DataScopeContext currentDataScope() {
+        return dataScopeResolver.resolve(currentUserId());
+    }
+
+    private Long currentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (!(authentication instanceof MeridianAuthenticationToken token) || !authentication.isAuthenticated()) {
+            throw new BusinessException(
+                    StandardErrorCode.AUTH_UNAUTHORIZED,
+                    "Authentication required",
+                    401
+            );
+        }
+        return token.getPrincipal().userId();
     }
 }
