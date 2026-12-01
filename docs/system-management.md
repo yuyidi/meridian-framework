@@ -1,6 +1,6 @@
 # Meridian System Management Core
 
-This document describes the Milestone 4A system-management core: organizations, roles, menus, and users. Authentication and token behavior are described in [authentication.md](authentication.md); authorization model details are described in [authorization.md](authorization.md).
+This document describes the Milestone 4A system-management core: organizations, roles, menus, and users. Authentication and token behavior are described in [authentication.md](authentication.md); authorization model details are described in [authorization.md](authorization.md). Organization-based row-level data permissions are described separately in [data-permissions.md](data-permissions.md).
 
 ## Scope
 
@@ -45,7 +45,7 @@ The pages are guarded by route permissions and their actions are guarded by acti
 | Menus | `system:menu:list` | `system:menu:create` | `system:menu:update` | `system:menu:delete` |  |
 | Organizations | `system:org:list` | `system:org:create` | `system:org:update` | `system:org:delete` |  |
 
-Frontend permission checks improve the interface, but the backend remains the security boundary.
+Frontend permission checks improve the interface, but the backend remains the security boundary. Data permissions are an independent row-level layer: RBAC authorizes the operation, while the effective data scope limits which user, organization, and log rows the operation can read or mutate.
 
 ## Organizations
 
@@ -71,6 +71,8 @@ Rules:
 
 The UI uses a tree layout and does not support drag-and-drop. Parent selection excludes the edited organization and its descendants.
 
+The organization list, creation parent, update target/parent, and delete target are filtered or guarded by the caller’s effective data scope. See [data-permissions.md](data-permissions.md).
+
 ## Roles
 
 API:
@@ -94,6 +96,8 @@ Rules:
 - Role code is uppercase and matches `^[A-Z][A-Z0-9_]{1,63}$`.
 
 The role page includes a menu authorization tree. Selecting a child automatically adds its ancestors. Submitted IDs are deduplicated and sorted numerically.
+
+Role create and edit also expose the required data-scope selector: 全部数据, 本组织及下级组织, 仅本组织, or 仅本人数据. The backend stores and returns this value as `dataScope`.
 
 ## Menus
 
@@ -154,6 +158,7 @@ Rules:
 - Disabled `SUPER_ADMIN` accounts retain protected-role checks using a role lookup that ignores target account status.
 - Reset password requires at least 8 characters and uses the `system:user:reset-password` permission.
 - Deletion is logical.
+- User reads and mutations are filtered or guarded by the caller’s effective data scope; user creation and updates also require their target organization to be in scope.
 
 ## Privacy
 
@@ -201,3 +206,5 @@ The system module now also exposes:
 ```
 
 These pages are read-oriented except for the narrowly scoped configuration update. Their API contracts, permission codes, validation, and browser regression coverage are documented in [profile-and-logs.md](profile-and-logs.md).
+
+Login and operation log queries are row-filtered by the caller’s effective data scope; see [data-permissions.md](data-permissions.md).

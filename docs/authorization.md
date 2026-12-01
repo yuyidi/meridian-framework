@@ -1,6 +1,6 @@
 # Meridian Authorization
 
-This document describes the Milestone 3 role-based access control (RBAC) model. Authentication and token handling are described in [authentication.md](authentication.md).
+This document describes the Milestone 3 role-based access control (RBAC) model. Authentication and token handling are described in [authentication.md](authentication.md). Row-level data permissions are a separate layer and are documented in [data-permissions.md](data-permissions.md).
 
 ## Role, menu, and permission model
 
@@ -9,7 +9,7 @@ Authorization data is stored in five tables:
 | Table | Purpose |
 | --- | --- |
 | `sys_user` | Active and disabled user records |
-| `sys_role` | Role definitions, such as `SUPER_ADMIN`, `USER`, and `SYSTEM_ADMIN` |
+| `sys_role` | Role definitions, such as `SUPER_ADMIN`, `USER`, and `SYSTEM_ADMIN`, including `data_scope` |
 | `sys_menu` | Navigation directories, routable pages, and action permissions |
 | `sys_user_role` | User-to-role assignments |
 | `sys_role_menu` | Role-to-menu/action assignments |
@@ -94,6 +94,12 @@ Spring Security authorities use separate prefixes so role and permission names c
 
 Developers should reference the unprefixed role and permission codes in Meridian APIs and components; the prefixes are an internal Spring Security representation.
 
+## Data permissions and RBAC
+
+RBAC answers “may this user perform this operation?” Data permissions answer “which rows may this operation read or mutate?” The backend resolves the broadest active-role data scope and enforces it independently. Both checks must pass.
+
+Supported scopes and their row predicates are documented in [data-permissions.md](data-permissions.md). Frontend menus and buttons remain UX policy; they do not replace backend RBAC or data-scope enforcement.
+
 ## Frontend route permission behavior
 
 After authentication, the frontend stores the authorized menu tree. It recursively uses only visible rows of types `1` and `2` for navigation. Type `3` rows are action permissions and do not create navigation entries.
@@ -142,6 +148,8 @@ Protected system operations are annotated with `@RequirePermission("...")`. The 
 4. Otherwise rejects the operation with the unified API error contract and HTTP `403`.
 
 Unauthenticated API requests return HTTP `401`. Disabled or deleted users are also treated as unauthenticated because `ActiveUserFilter` reloads their current database status. The backend is the authoritative boundary; hiding a menu or button does not protect an API.
+
+Supported system-management requests additionally pass a row-level data-scope check after authorization. Out-of-scope targets return `COMMON_0404` with HTTP `404`; see [data-permissions.md](data-permissions.md).
 
 ## Role-menu assignment API
 
@@ -218,6 +226,7 @@ Authorization queries ignore disabled and soft-deleted records:
 - Disabled users cannot log in, refresh, or use an otherwise valid access token; authenticated requests return `401`.
 - Deleted users receive the same active-user rejection.
 - Disabled or deleted roles do not contribute menus, permissions, or role codes.
+- Disabled or deleted roles also do not contribute a data-permission scope.
 - Disabled, deleted, or hidden menus do not appear in navigation.
 - Disabled or deleted menu/action rows do not contribute permissions.
 - Assignment APIs reject disabled or deleted target users, roles, and menus.

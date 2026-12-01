@@ -75,6 +75,10 @@ The initializer runs only when there are no active users in `sys_user` and the `
 
 See [docs/authorization.md](docs/authorization.md) for the role/menu/permission model, frontend route and button behavior, backend enforcement, assignment APIs, and Milestone 4 boundary.
 
+## Data permissions
+
+See [docs/data-permissions.md](docs/data-permissions.md) for the four role-based data scopes, effective-scope precedence, supported system APIs, row filters, mutation guards, error behavior, and testing.
+
 ## System management
 
 See [docs/system-management.md](docs/system-management.md) for organization, role, menu, user, configuration, login-log, and operation-log management.
@@ -105,8 +109,9 @@ See [docs/deployment.md](docs/deployment.md) for production images, environment 
 ```bash
 docker compose config --quiet
 cd backend && ./mvnw verify
-cd ../frontend && pnpm install --frozen-lockfile && pnpm test && pnpm typecheck && pnpm build
+cd ../frontend && pnpm lint && pnpm test && pnpm typecheck && pnpm build
 cd .. && git diff --check
+git status --short
 ```
 
 Browser regression requires a healthy local MySQL/backend and installed Chrome:
