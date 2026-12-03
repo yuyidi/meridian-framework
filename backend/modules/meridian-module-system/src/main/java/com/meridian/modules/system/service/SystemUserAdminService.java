@@ -91,8 +91,9 @@ public class SystemUserAdminService {
         DataScopeContext scope = currentDataScope();
         Long currentUserId = scope.userId();
         Long orgId = parseId(request.orgId(), "Organization ID");
-        SysOrgEntity organization = requireActiveOrg(orgId);
+        SysOrgEntity organization = orgMapper.selectById(orgId);
         dataScopeGuard.requireOrganizationInScope(scope, organization);
+        requireActiveOrg(organization, orgId);
         String username = request.username();
         if (userMapper.countDuplicateUsername(username, null) > 0) {
             throw new BusinessException(
@@ -130,8 +131,9 @@ public class SystemUserAdminService {
         SysUserEntity user = requireExistingUser(userId);
         requireUserInScope(scope, user);
         Long orgId = parseId(request.orgId(), "Organization ID");
-        SysOrgEntity organization = requireActiveOrg(orgId);
+        SysOrgEntity organization = orgMapper.selectById(orgId);
         dataScopeGuard.requireOrganizationInScope(scope, organization);
+        requireActiveOrg(organization, orgId);
         LinkedHashSet<Long> requestedRoleIds = normalizeRoleIds(parseRoleIds(request.roleIds()));
         Map<Long, SysRoleEntity> availableRoles = requireActiveRoles(requestedRoleIds);
         enforceRoleTransition(
@@ -338,16 +340,16 @@ public class SystemUserAdminService {
         return user;
     }
 
-    private SysOrgEntity requireActiveOrg(Long orgId) {
-        SysOrgEntity org = orgMapper.selectById(orgId);
-        if (org == null || !Objects.equals(org.getDeleted(), 0) || !Objects.equals(org.getStatus(), 1)) {
+    private void requireActiveOrg(SysOrgEntity organization, Long orgId) {
+        if (organization == null
+                || !Objects.equals(organization.getDeleted(), 0)
+                || !Objects.equals(organization.getStatus(), 1)) {
             throw new BusinessException(
                     StandardErrorCode.COMMON_NOT_FOUND,
                     "Organization does not exist or is unavailable: " + orgId,
                     404
             );
         }
-        return org;
     }
 
     private boolean isBuiltInAdmin(SysUserEntity user) {

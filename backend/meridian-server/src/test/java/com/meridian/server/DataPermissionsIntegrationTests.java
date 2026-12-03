@@ -53,6 +53,7 @@ class DataPermissionsIntegrationTests {
     private static final long ROOT_ORG_ID = 91_000L;
     private static final long CHILD_ORG_ID = 91_001L;
     private static final long OUTSIDE_ORG_ID = 91_002L;
+    private static final long DISABLED_OUTSIDE_ORG_ID = 91_003L;
 
     @Container
     static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0")
@@ -120,6 +121,17 @@ class DataPermissionsIntegrationTests {
                 "Data Permissions Outside",
                 "/outside/",
                 902
+        );
+        insertOrganization(
+                DISABLED_OUTSIDE_ORG_ID,
+                null,
+                "Data Permissions Disabled Outside",
+                "/disabled-outside/",
+                903
+        );
+        jdbcTemplate.update(
+                "UPDATE sys_org SET status = 0 WHERE id = ?",
+                DISABLED_OUTSIDE_ORG_ID
         );
 
         String allRoleId = createRole(admin.accessToken(), "DP_IT_ALL", "ALL");
@@ -412,6 +424,31 @@ class DataPermissionsIntegrationTests {
                 String.class,
                 Long.valueOf(outsideUser.userId())
         )).isEqualTo("Outside Updated");
+
+        // Scenario 7b: an in-scope target cannot be moved to a disabled out-of-scope organization.
+        putJson(
+                        "/api/system/users/" + allUser.userId(),
+                        orgChildrenToken.accessToken(),
+                        """
+                        {"nickname":"Out Of Scope Destination","email":null,"phone":null,"orgId":"%s","roleIds":["%s"],"remark":"Must not be written"}
+                        """.formatted(DISABLED_OUTSIDE_ORG_ID, selfRoleId)
+                )
+                .andExpect(status().isNotFound())
+                .andExpect(exactUnifiedError("COMMON_0404", "Data not found"));
+        assertThat(jdbcTemplate.queryForMap(
+                        "SELECT nickname, email, phone, org_id, remark FROM sys_user WHERE id = ?",
+                        Long.valueOf(allUser.userId())
+                ))
+                .containsEntry("nickname", "All Scope Updated")
+                .containsEntry("email", allUser.username() + "@example.com")
+                .containsEntry("phone", "13812345678")
+                .containsEntry("org_id", ROOT_ORG_ID)
+                .containsEntry("remark", "Updated for operation log fixture");
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT role_id FROM sys_user_role WHERE user_id = ? ORDER BY id",
+                        Long.class,
+                        Long.valueOf(allUser.userId())
+                )).containsExactly(Long.parseLong(allRoleId));
 
         // Scenario 8: an out-of-scope organization update returns COMMON_0404 and does not mutate.
         putJson(

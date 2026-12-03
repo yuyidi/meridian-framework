@@ -368,6 +368,66 @@ class SystemUserAdminServiceTest {
         verify(userRoleMapper, never()).insertAssignedRole(anyLong(), anyLong(), anyLong());
     }
 
+    @Test
+    void createReturnsGenericNotFoundForDisabledOrganizationOutsideScope() {
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.ORG_ONLY));
+        SysOrgEntity disabledOrg = activeOrg(8L, "Outside");
+        disabledOrg.setStatus(0);
+        when(orgMapper.selectById(8L)).thenReturn(disabledOrg);
+
+        UserCreateRequest request = new UserCreateRequest(
+                "alice",
+                "Alice",
+                "different-strong-password",
+                "alice@example.com",
+                "13800000000",
+                "8",
+                Set.of("2"),
+                1,
+                "Created"
+        );
+
+        assertThatThrownBy(() -> service.create(request))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+                    assertThat(exception.getStatus()).isEqualTo(404);
+                    assertThat(exception.getMessage()).isEqualTo("Data not found");
+                });
+
+        verify(userMapper, never()).insert(any(SysUserEntity.class));
+        verify(userRoleMapper, never()).insertAssignedRole(anyLong(), anyLong(), anyLong());
+    }
+
+    @Test
+    void updateReturnsGenericNotFoundForDestinationOrganizationOutsideScope() {
+        when(dataScopeResolver.resolve(CURRENT_USER_ID))
+                .thenReturn(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.ORG_ONLY));
+        when(userMapper.selectAnyStatusById(TARGET_USER_ID))
+                .thenReturn(user(TARGET_USER_ID, "alice", "Alice", 1));
+        when(orgMapper.selectById(7L)).thenReturn(activeOrg());
+        SysOrgEntity disabledDestination = activeOrg(8L, "Outside");
+        disabledDestination.setStatus(0);
+        when(orgMapper.selectById(8L)).thenReturn(disabledDestination);
+
+        assertThatThrownBy(() -> service.update(TARGET_USER_ID, new UserUpdateRequest(
+                "Destination Updated",
+                "destination@example.com",
+                "13912345678",
+                "8",
+                Set.of("2"),
+                "Must not be written"
+        ))).isInstanceOfSatisfying(BusinessException.class, exception -> {
+            assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
+            assertThat(exception.getStatus()).isEqualTo(404);
+            assertThat(exception.getMessage()).isEqualTo("Data not found");
+        });
+
+        verify(userMapper, never()).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        verify(userRoleMapper, never()).deleteByUserId(anyLong());
+        verify(userRoleMapper, never()).insertAssignedRole(anyLong(), anyLong(), anyLong());
+    }
+
     private void arrangeCurrentUserOutsideTargetScope() {
         when(dataScopeResolver.resolve(CURRENT_USER_ID))
                 .thenReturn(new DataScopeContext(CURRENT_USER_ID, 7L, "/root", DataScope.ORG_ONLY));
