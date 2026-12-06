@@ -129,7 +129,7 @@ function openEditForm(organization: OrgTreeResponse) {
   formMode.value = 'edit';
   editingOrganizationId.value = organization.id;
   organizationForm.name = organization.name;
-  organizationForm.parentId = organization.parentId;
+  organizationForm.parentId = organization.parentId ?? '';
   organizationForm.sort = organization.sort;
   organizationForm.status = organization.status;
   organizationForm.remark = '';
@@ -144,14 +144,9 @@ async function submitOrganizationForm() {
     organizationError.value = '组织名称不能为空';
     return;
   }
-  if (organizationForm.parentId === null || organizationForm.parentId.length === 0) {
-    organizationError.value = '请选择父级组织';
-    return;
-  }
-
   const request: OrgCreateRequest | OrgUpdateRequest = {
     name: organizationForm.name.trim(),
-    parentId: organizationForm.parentId,
+    parentId: organizationForm.parentId === '' ? null : organizationForm.parentId,
     sort: organizationForm.sort,
     status: organizationForm.status,
     remark: nullIfEmpty(organizationForm.remark),
@@ -320,10 +315,9 @@ onMounted(() => {
           <select
             v-model="organizationForm.parentId"
             data-testid="org-parent"
-            required
             class="h-9 w-full rounded-[var(--radius-control)] border border-border-default bg-surface-raised px-3 text-sm text-text-primary outline-none focus:ring-2 focus:ring-[var(--color-border-focus)]"
           >
-            <option value="" disabled>请选择父级组织</option>
+            <option value="">无父级（根组织）</option>
             <option v-for="parent in parentOptions" :key="parent.id" :value="parent.id">
               {{ parent.name }}
             </option>

@@ -154,7 +154,7 @@ describe('OrganizationManagementPage', () => {
     expect(wrapper.find('[data-state="enabled"]').exists()).toBe(true);
   });
 
-  it('validates name and parent before create', async () => {
+  it('validates name before create', async () => {
     const wrapper = await mountLoadedOrganizationPage();
 
     await wrapper.find('[data-testid="create-org"]').trigger('click');
@@ -165,6 +165,24 @@ describe('OrganizationManagementPage', () => {
 
     expect(createOrganization).not.toHaveBeenCalled();
     expect(wrapper.find('[data-testid="org-error"]').text()).toContain('组织名称不能为空');
+  });
+
+  it('creates a root organization when no parent is selected', async () => {
+    const wrapper = await mountLoadedOrganizationPage();
+
+    await wrapper.find('[data-testid="create-org"]').trigger('click');
+    await wrapper.find('[data-testid="org-name"]').setValue('外部组织');
+    await wrapper.find('[data-testid="org-parent"]').setValue('');
+    await wrapper.find('[data-testid="org-form"]').trigger('submit');
+    await flushPromises();
+
+    expect(createOrganization).toHaveBeenCalledWith({
+      name: '外部组织',
+      parentId: null,
+      sort: 4,
+      status: 1,
+      remark: null,
+    });
   });
 
   it('moves an organization only to a valid parent', async () => {
