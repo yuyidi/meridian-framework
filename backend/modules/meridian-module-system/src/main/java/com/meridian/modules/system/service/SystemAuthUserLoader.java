@@ -24,6 +24,12 @@ public class SystemAuthUserLoader implements AuthUserLoader {
     }
 
     @Override
+    public Optional<AuthUser> findByUsernameForLogin(String username) {
+        return Optional.ofNullable(userMapper.selectActiveOrDisabledByUsernameForLogin(username))
+                .map(this::toAuthUser);
+    }
+
+    @Override
     public Optional<AuthUser> findActiveById(Long userId) {
         return Optional.ofNullable(userMapper.selectAnyStatusById(userId))
                 .filter(user -> isActive(user.getStatus()))

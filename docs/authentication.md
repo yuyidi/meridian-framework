@@ -30,6 +30,8 @@ On success, the response contains a short-lived access token, its `expiresIn` se
 
 Wrong username, wrong password, and unknown users return the same generic invalid-credentials error. A disabled user returns a distinct disabled-user error.
 
+Repeated failures are throttled independently by account and client IP. The defaults allow 5 failures per account and 20 failures per IP in a 15-minute sliding window; a successful login clears that account's failure window. Throttled requests return `AUTH_1007` with HTTP `429` and are not counted again. The limits are configurable through `meridian.security.login-throttle`. Login usernames are limited to 64 characters and passwords to 72 characters. The throttle state is in-memory and per JVM; it resets on process restart and is not shared across horizontally scaled instances. Behind a proxy, the backend uses `X-Real-IP` only when the direct remote address matches the explicitly configured `meridian.security.login-throttle.trusted-proxies` list; the default is loopback only. Entries may be exact IPs or CIDR ranges.
+
 ## Access token storage and transport
 
 - The frontend keeps the access token in memory only.
@@ -64,6 +66,8 @@ This explicit confirmation is CSRF protection for the cookie-based refresh endpo
 ## Logout behavior
 
 `POST /api/auth/logout` also requires `X-Meridian-Refresh: 1`. It revokes the refresh token from the cookie, clears the cookie with a zero max age, and does not require an access token. Existing access tokens remain valid until they expire because access-token validation is stateless.
+
+An administrative password reset revokes all of the target user's refresh tokens in the same transaction as the password update. Login uses a row-level locked user read in the same transaction as refresh-token issuance, so a concurrent old-password login cannot commit a fresh unrevoked token after the reset. Existing access tokens still follow their normal stateless expiry.
 
 ## Current user endpoints
 
@@ -109,6 +113,7 @@ Recommended controls:
 - `MERIDIAN_REFRESH_COOKIE_SECURE=true` (production default).
 - `MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS=true` only when the cookie-refresh frontend needs it and CORS origins are exact.
 - `MERIDIAN_ACCESS_TOKEN_TTL_SECONDS` and `MERIDIAN_REFRESH_TOKEN_TTL_SECONDS` may override the 2-hour and 7-day defaults.
+- `MERIDIAN_LOGIN_ACCOUNT_FAILURE_LIMIT`, `MERIDIAN_LOGIN_IP_FAILURE_LIMIT`, `MERIDIAN_LOGIN_THROTTLE_WINDOW_SECONDS`, `MERIDIAN_LOGIN_THROTTLE_MAX_TRACKED_KEYS`, and `MERIDIAN_LOGIN_TRUSTED_PROXIES` may override the login-throttle defaults.
 
 ## Local testing credentials handling
 

@@ -40,6 +40,8 @@ public class AuthService {
     private final RefreshCookieProperties cookieProperties;
     private final JwtProperties jwtProperties;
     private final TransactionTemplate transactionTemplate;
+    private final LoginFailureThrottleService loginFailureThrottleService;
+    private final ClientIpResolver clientIpResolver;
 
     public AuthService(
             AuthUserLoader userLoader,
@@ -51,7 +53,9 @@ public class AuthService {
             LoginLogWriter loginLogWriter,
             RefreshCookieProperties cookieProperties,
             JwtProperties jwtProperties,
-            TransactionTemplate transactionTemplate
+            TransactionTemplate transactionTemplate,
+            LoginFailureThrottleService loginFailureThrottleService,
+            ClientIpResolver clientIpResolver
     ) {
         this.userLoader = userLoader;
         this.passwordEncoder = passwordEncoder;
@@ -63,6 +67,8 @@ public class AuthService {
         this.cookieProperties = cookieProperties;
         this.jwtProperties = jwtProperties;
         this.transactionTemplate = transactionTemplate;
+        this.loginFailureThrottleService = loginFailureThrottleService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     public LoginResponse login(
@@ -70,41 +76,54 @@ public class AuthService {
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse
     ) {
-        AuthUser user = userLoader.findByUsername(request.username()).orElse(null);
-        if (user == null) {
-            writeFailureLog(request.username(), "INVALID_CREDENTIALS", httpRequest);
-            throw invalidCredentials();
+        String clientIp = clientIpResolver.resolve(httpRequest);
+        if (!loginFailureThrottleService.tryAcquireFailureAdmission(request.username(), clientIp)) {
+            throw tooManyLoginAttempts();
         }
-        if (!passwordEncoder.matches(request.password(), user.passwordHash())) {
-            writeFailureLog(request.username(), "INVALID_CREDENTIALS", httpRequest);
-            throw invalidCredentials();
-        }
-        if (!user.enabled()) {
-            writeFailureLog(request.username(), "USER_DISABLED", httpRequest);
-            throw userDisabled();
-        }
+        boolean loginSucceeded = false;
+        try {
+            TransactionResult<LoginResponse, IssuedRefreshToken> persisted = transactionTemplate.execute(status -> {
+                AuthUser user = userLoader.findByUsernameForLogin(request.username()).orElse(null);
+                if (user == null) {
+                    writeFailureLog(request.username(), "INVALID_CREDENTIALS", httpRequest);
+                    throw invalidCredentials();
+                }
+                if (!passwordEncoder.matches(request.password(), user.passwordHash())) {
+                    writeFailureLog(request.username(), "INVALID_CREDENTIALS", httpRequest);
+                    throw invalidCredentials();
+                }
+                if (!user.enabled()) {
+                    writeFailureLog(request.username(), "USER_DISABLED", httpRequest);
+                    throw userDisabled();
+                }
 
-        JwtTokenService.IssuedToken accessToken = jwtTokenService.issueAccessToken(user.id(), user.username());
-        TransactionResult<LoginResponse, IssuedRefreshToken> persisted = transactionTemplate.execute(status -> {
-            IssuedRefreshToken refreshToken = refreshTokenService.issue(
-                    user.id(), httpRequest.getRemoteAddr(), userAgent(httpRequest)
-            );
-            LoginResponse response = new LoginResponse(
-                    accessToken.value(),
-                    jwtTokenService.accessTtlSeconds(),
-                    userSummary(user)
-            );
-            return new TransactionResult<>(response, refreshToken);
-        });
-        if (persisted == null) {
-            throw invalidCredentials();
-        }
+                JwtTokenService.IssuedToken accessToken = jwtTokenService.issueAccessToken(user.id(), user.username());
+                IssuedRefreshToken refreshToken = refreshTokenService.issue(
+                        user.id(), clientIp, userAgent(httpRequest)
+                );
+                LoginResponse response = new LoginResponse(
+                        accessToken.value(),
+                        jwtTokenService.accessTtlSeconds(),
+                        userSummary(user)
+                );
+                return new TransactionResult<>(response, refreshToken);
+            });
+            if (persisted == null) {
+                throw invalidCredentials();
+            }
+            loginFailureThrottleService.recordSuccess(request.username(), clientIp);
+            loginSucceeded = true;
 
-        setCookie(httpResponse, refreshCookieService.create(
-                persisted.sidecar().value(), refreshMaxAge()
-        ));
-        writeSuccessLog(request.username(), user.id(), httpRequest);
-        return persisted.value();
+            setCookie(httpResponse, refreshCookieService.create(
+                    persisted.sidecar().value(), refreshMaxAge()
+            ));
+            writeSuccessLog(request.username(), Long.parseLong(persisted.value().user().id()), httpRequest);
+            return persisted.value();
+        } finally {
+            if (!loginSucceeded) {
+                loginFailureThrottleService.recordFailure(request.username(), clientIp);
+            }
+        }
     }
 
     public RefreshResponse refresh(HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
@@ -169,11 +188,11 @@ public class AuthService {
     }
 
     private void writeSuccessLog(String username, Long userId, HttpServletRequest request) {
-        loginLogWriter.recordSuccess(username, userId, request.getRemoteAddr(), userAgent(request));
+        loginLogWriter.recordSuccess(username, userId, clientIpResolver.resolve(request), userAgent(request));
     }
 
     private void writeFailureLog(String username, String reason, HttpServletRequest request) {
-        loginLogWriter.recordFailure(username, reason, request.getRemoteAddr(), userAgent(request));
+        loginLogWriter.recordFailure(username, reason, clientIpResolver.resolve(request), userAgent(request));
     }
 
     private UserSummary userSummary(AuthUser user) {
@@ -194,6 +213,14 @@ public class AuthService {
     }
 
     private record TransactionResult<T, S>(T value, S sidecar) {}
+
+    private BusinessException tooManyLoginAttempts() {
+        return new BusinessException(
+                AuthErrorCode.LOGIN_THROTTLED,
+                "Too many failed login attempts",
+                429
+        );
+    }
 
     private BusinessException invalidCredentials() {
         return new BusinessException(AuthErrorCode.INVALID_CREDENTIALS, "Invalid username or password", 400);

@@ -148,10 +148,10 @@ PUT    /api/system/users/{id}/roles
 Rules:
 
 - User list responses mask email and phone.
-- User creation requires a unique username, valid password, active organization, and at least one active role.
+- User creation requires a unique username, valid password, active organization, at least one active role, and `system:user:assign-role`.
 - Passwords are hashed with BCrypt.
 - Username and password are not changed by the update endpoint.
-- User profile, organization, and role replacement is transactional.
+- User profile, organization, and role replacement is transactional; changing the role set requires `system:user:assign-role`, while submitting the unchanged role set does not.
 - A user cannot disable or delete their own account.
 - The configured built-in administrator cannot be disabled or deleted.
 - A current `SUPER_ADMIN` must perform any `SUPER_ADMIN` role transition for another account.

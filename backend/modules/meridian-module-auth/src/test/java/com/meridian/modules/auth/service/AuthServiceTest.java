@@ -18,11 +18,19 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
 import org.springframework.http.ResponseCookie;
@@ -30,6 +38,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -68,6 +77,14 @@ class AuthServiceTest {
             Duration.ofSeconds(604800)
     );
     private final TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+    private final LoginThrottleProperties defaultThrottleProperties = new LoginThrottleProperties(
+            100, 100, Duration.ofMinutes(15), 10000, List.of("127.0.0.1", "::1")
+    );
+    private final LoginFailureThrottleService loginFailureThrottleService = new LoginFailureThrottleService(
+            defaultThrottleProperties,
+            Clock.fixed(Instant.EPOCH, ZoneOffset.UTC)
+    );
+    private final ClientIpResolver clientIpResolver = new ClientIpResolver(defaultThrottleProperties);
 
     private AuthService service;
 
@@ -83,14 +100,16 @@ class AuthServiceTest {
                 loginLogWriter,
                 cookieProperties,
                 jwtProperties,
-                transactionTemplate
+                transactionTemplate,
+                loginFailureThrottleService,
+                clientIpResolver
         );
     }
 
     @Test
     void loginSucceedsCommitsRefreshTokenThenSetsCookieAndRecordsSuccessLog() {
         AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
-        when(userLoader.findByUsername("admin")).thenReturn(Optional.of(user));
+        when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
         when(jwtTokenService.issueAccessToken(1L, "admin"))
                 .thenReturn(new JwtTokenService.IssuedToken("access-token", Instant.parse("2026-11-23T14:00:00Z")));
@@ -123,7 +142,7 @@ class AuthServiceTest {
     @Test
     void isolatedLoginLogDegradationCannotFailLoginOrUndoCommittedRefreshCookie() {
         AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
-        when(userLoader.findByUsername("admin")).thenReturn(Optional.of(user));
+        when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
         when(jwtTokenService.issueAccessToken(1L, "admin"))
                 .thenReturn(new JwtTokenService.IssuedToken("access-token", Instant.parse("2026-11-23T14:00:00Z")));
@@ -152,7 +171,9 @@ class AuthServiceTest {
                 ),
                 cookieProperties,
                 jwtProperties,
-                transactionTemplate
+                transactionTemplate,
+                loginFailureThrottleService,
+                clientIpResolver
         );
 
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -174,9 +195,9 @@ class AuthServiceTest {
 
     @Test
     void unknownUserAndPasswordMismatchBothThrowAuth1001() {
-        when(userLoader.findByUsername("unknown")).thenReturn(Optional.empty());
+        when(userLoader.findByUsernameForLogin("unknown")).thenReturn(Optional.empty());
         AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
-        when(userLoader.findByUsername("admin")).thenReturn(Optional.of(user));
+        when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("wrong", "encoded-password")).thenReturn(false);
 
         assertThatThrownBy(() -> service.login(
@@ -195,8 +216,261 @@ class AuthServiceTest {
     }
 
     @Test
+    void concurrentFailedLoginsDoNotExceedAdmissionLimit() throws Exception {
+        AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
+        when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
+        AtomicInteger passwordChecks = new AtomicInteger();
+        when(passwordEncoder.matches("wrong", "encoded-password")).thenAnswer(invocation -> {
+            passwordChecks.incrementAndGet();
+            Thread.sleep(100);
+            return false;
+        });
+        LoginFailureThrottleService lowLimitThrottle = new LoginFailureThrottleService(
+                new LoginThrottleProperties(2, 5, Duration.ofMinutes(15), 10, List.of("127.0.0.1", "::1")),
+                Clock.fixed(Instant.EPOCH, ZoneOffset.UTC)
+        );
+        AuthService throttledService = new AuthService(
+                userLoader,
+                passwordEncoder,
+                jwtTokenService,
+                permissionProvider,
+                refreshTokenService,
+                refreshCookieService,
+                loginLogWriter,
+                cookieProperties,
+                jwtProperties,
+                transactionTemplate,
+                lowLimitThrottle,
+                clientIpResolver
+        );
+        ExecutorService executor = Executors.newFixedThreadPool(10);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<BusinessException>> failures = new java.util.ArrayList<>();
+            for (int attempt = 0; attempt < 10; attempt++) {
+                failures.add(executor.submit(() -> {
+                    start.await();
+                    try {
+                        throttledService.login(
+                                new LoginRequest("admin", "wrong"),
+                                loginRequest(),
+                                new MockHttpServletResponse()
+                        );
+                        return null;
+                    } catch (BusinessException exception) {
+                        return exception;
+                    }
+                }));
+            }
+            start.countDown();
+
+            int auth1001 = 0;
+            int auth1007 = 0;
+            for (Future<BusinessException> failure : failures) {
+                BusinessException exception = failure.get(5, TimeUnit.SECONDS);
+                if (exception.getErrorCode().getCode().equals("AUTH_1001")) {
+                    auth1001++;
+                }
+                if (exception.getErrorCode().getCode().equals("AUTH_1007")) {
+                    auth1007++;
+                }
+            }
+            assertThat(passwordChecks.get()).isEqualTo(2);
+            assertThat(auth1001).isEqualTo(2);
+            assertThat(auth1007).isEqualTo(8);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void failedLoginCompletesAccountWindowAndWindowExpires() {
+        AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
+        when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong", "encoded-password")).thenReturn(false);
+        MutableClock clock = new MutableClock(Instant.EPOCH, ZoneOffset.UTC);
+        LoginFailureThrottleService throttle = new LoginFailureThrottleService(
+                new LoginThrottleProperties(2, 5, Duration.ofSeconds(10), 10, List.of("127.0.0.1", "::1")),
+                clock
+        );
+        AuthService throttledService = serviceWith(throttle);
+
+        assertThatThrownBy(() -> throttledService.login(
+                new LoginRequest("admin", "wrong"), loginRequest(), new MockHttpServletResponse()))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(
+                        exception.getErrorCode().getCode()).isEqualTo("AUTH_1001"));
+        assertThatThrownBy(() -> throttledService.login(
+                new LoginRequest("admin", "wrong"), loginRequest(), new MockHttpServletResponse()))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(
+                        exception.getErrorCode().getCode()).isEqualTo("AUTH_1001"));
+        assertThat(throttle.isBlocked("admin", "192.0.2.10")).isTrue();
+
+        clock.advance(Duration.ofSeconds(11));
+        assertThat(throttle.isBlocked("admin", "192.0.2.10")).isFalse();
+
+        when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
+        when(jwtTokenService.issueAccessToken(1L, "admin"))
+                .thenReturn(new JwtTokenService.IssuedToken("access-token", Instant.parse("2026-11-23T14:00:00Z")));
+        when(jwtTokenService.accessTtlSeconds()).thenReturn(7200L);
+        when(permissionProvider.loadRoleCodes(1L)).thenReturn(Set.of("SUPER_ADMIN"));
+        when(refreshTokenService.issue(1L, "192.0.2.10", "agent"))
+                .thenReturn(new IssuedRefreshToken(10L, "opaque-refresh-token"));
+        when(refreshCookieService.create("opaque-refresh-token", Duration.ofSeconds(604800)))
+                .thenReturn(refreshCookie("opaque-refresh-token", Duration.ofSeconds(604800)));
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+
+        throttledService.login(new LoginRequest("admin", "password"), loginRequest(), new MockHttpServletResponse());
+
+        assertThat(throttle.isBlocked("admin", "192.0.2.10")).isFalse();
+    }
+
+    @Test
+    void failedLoginCompletesIpWindowAndWindowExpires() {
+        AuthUser first = new AuthUser(1L, "alice", "encoded-password", "Alice", true);
+        AuthUser second = new AuthUser(2L, "bob", "encoded-password", "Bob", true);
+        when(userLoader.findByUsernameForLogin("alice")).thenReturn(Optional.of(first));
+        when(userLoader.findByUsernameForLogin("bob")).thenReturn(Optional.of(second));
+        when(passwordEncoder.matches("wrong", "encoded-password")).thenReturn(false);
+        MutableClock clock = new MutableClock(Instant.EPOCH, ZoneOffset.UTC);
+        LoginFailureThrottleService throttle = new LoginFailureThrottleService(
+                new LoginThrottleProperties(2, 2, Duration.ofSeconds(10), 10, List.of("127.0.0.1", "::1")),
+                clock
+        );
+        AuthService throttledService = serviceWith(throttle);
+
+        assertThatThrownBy(() -> throttledService.login(
+                new LoginRequest("alice", "wrong"), loginRequest(), new MockHttpServletResponse()))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> throttledService.login(
+                new LoginRequest("bob", "wrong"), loginRequest(), new MockHttpServletResponse()))
+                .isInstanceOf(BusinessException.class);
+        assertThat(throttle.isBlocked("carol", "192.0.2.10")).isTrue();
+
+        clock.advance(Duration.ofSeconds(11));
+        assertThat(throttle.isBlocked("carol", "192.0.2.10")).isFalse();
+    }
+
+    private AuthService serviceWith(LoginFailureThrottleService throttle) {
+        return new AuthService(
+                userLoader,
+                passwordEncoder,
+                jwtTokenService,
+                permissionProvider,
+                refreshTokenService,
+                refreshCookieService,
+                loginLogWriter,
+                cookieProperties,
+                jwtProperties,
+                transactionTemplate,
+                throttle,
+                clientIpResolver
+        );
+    }
+
+    private static final class MutableClock extends Clock {
+        private Instant instant;
+        private final java.time.ZoneId zone;
+
+        private MutableClock(Instant instant, java.time.ZoneId zone) {
+            this.instant = instant;
+            this.zone = zone;
+        }
+
+        private void advance(Duration duration) {
+            instant = instant.plus(duration);
+        }
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return zone;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return new MutableClock(instant, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
+    }
+
+    @Test
+    void loginUsesLockedUserLookupInsideRefreshTokenTransaction() {
+        AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
+        when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
+        when(jwtTokenService.issueAccessToken(1L, "admin"))
+                .thenReturn(new JwtTokenService.IssuedToken("access-token", Instant.parse("2026-11-23T14:00:00Z")));
+        when(jwtTokenService.accessTtlSeconds()).thenReturn(7200L);
+        when(permissionProvider.loadRoleCodes(1L)).thenReturn(Set.of("SUPER_ADMIN"));
+        when(refreshTokenService.issue(1L, "192.0.2.10", "agent"))
+                .thenReturn(new IssuedRefreshToken(10L, "opaque-refresh-token"));
+        when(refreshCookieService.create("opaque-refresh-token", Duration.ofSeconds(604800)))
+                .thenReturn(refreshCookie("opaque-refresh-token", Duration.ofSeconds(604800)));
+        TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transaction);
+
+        service.login(new LoginRequest("admin", "password"), loginRequest(), new MockHttpServletResponse());
+
+        InOrder ordered = inOrder(transactionManager, userLoader, refreshTokenService);
+        ordered.verify(transactionManager).getTransaction(any());
+        ordered.verify(userLoader).findByUsernameForLogin("admin");
+        ordered.verify(refreshTokenService).issue(1L, "192.0.2.10", "agent");
+        ordered.verify(transactionManager).commit(transaction);
+    }
+
+    @Test
+    void loginIsThrottledAfterRepeatedFailures() {
+        AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
+        when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong", "encoded-password")).thenReturn(false);
+        LoginFailureThrottleService lowLimitThrottle = new LoginFailureThrottleService(
+                new LoginThrottleProperties(2, 5, Duration.ofMinutes(15), 10, List.of("127.0.0.1", "::1")),
+                Clock.fixed(Instant.EPOCH, ZoneOffset.UTC)
+        );
+        AuthService throttledService = new AuthService(
+                userLoader,
+                passwordEncoder,
+                jwtTokenService,
+                permissionProvider,
+                refreshTokenService,
+                refreshCookieService,
+                loginLogWriter,
+                cookieProperties,
+                jwtProperties,
+                transactionTemplate,
+                lowLimitThrottle,
+                clientIpResolver
+        );
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThatThrownBy(() -> throttledService.login(
+                    new LoginRequest("admin", "wrong"),
+                    loginRequest(),
+                    new MockHttpServletResponse()
+            )).isInstanceOfSatisfying(BusinessException.class, error -> assertThat(
+                    error.getErrorCode().getCode()).isEqualTo("AUTH_1001"));
+        }
+
+        assertThatThrownBy(() -> throttledService.login(
+                new LoginRequest("admin", "wrong"),
+                loginRequest(),
+                new MockHttpServletResponse()
+        )).isInstanceOfSatisfying(BusinessException.class, error -> {
+            assertThat(error.getErrorCode().getCode()).isEqualTo("AUTH_1007");
+            assertThat(error.getStatus()).isEqualTo(429);
+        });
+
+        verify(userLoader, Mockito.times(2)).findByUsernameForLogin("admin");
+        verify(passwordEncoder, Mockito.times(2)).matches("wrong", "encoded-password");
+    }
+
+    @Test
     void loginRejectsDisabledUserWithAuth1005() {
-        when(userLoader.findByUsername("disabled")).thenReturn(Optional.of(new AuthUser(
+        when(userLoader.findByUsernameForLogin("disabled")).thenReturn(Optional.of(new AuthUser(
                 2L, "disabled", "encoded-password", "Disabled User", false
         )));
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);

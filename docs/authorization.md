@@ -202,7 +202,7 @@ PUT  /api/system/users/{userId}/roles
      Permission: system:user:assign-role
 ```
 
-The user list supports `keyword`, `status`, `page`, and `size` query parameters. The assignment request has this shape:
+The user list supports `keyword`, `status`, `page`, and `size` query parameters. User create and update also require `system:user:assign-role` whenever the request assigns or changes roles. The assignment request has this shape:
 
 ```json
 {

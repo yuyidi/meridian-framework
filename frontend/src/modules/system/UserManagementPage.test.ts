@@ -372,6 +372,54 @@ describe('UserManagementPage', () => {
     alertSpy.mockRestore();
   });
 
+  it('hides create action when role assignment permission is missing', async () => {
+    const wrapper = await mountLoadedPage();
+
+    expect(wrapper.find('[data-testid="create-user"]').exists()).toBe(true);
+    wrapper.unmount();
+
+    const withoutAssignRole = mountPage([
+      'system:user:list',
+      'system:user:create',
+      'system:user:update',
+    ], ['USER']);
+    await flushPromises();
+
+    expect(withoutAssignRole.find('[data-testid="create-user"]').exists()).toBe(false);
+  });
+
+  it('does not load roles when role assignment permission is missing', async () => {
+    vi.mocked(loadRoles).mockClear();
+    mountPage([
+      'system:user:list',
+      'system:user:update',
+    ], ['USER']);
+    await flushPromises();
+
+    expect(loadRoles).not.toHaveBeenCalled();
+  });
+
+  it('disables role selection when role assignment permission is missing', async () => {
+    const wrapper = await mountLoadedPage();
+    grantFullPermissions();
+
+    await wrapper.find('[data-testid="edit-user-10"]').trigger('click');
+    await flushPromises();
+    wrapper.unmount();
+
+    const withoutAssignRole = mountPage([
+      'system:user:list',
+      'system:user:update',
+    ], ['USER']);
+    await flushPromises();
+
+    await withoutAssignRole.find('[data-testid="edit-user-10"]').trigger('click');
+    await flushPromises();
+
+    expect(withoutAssignRole.find('[data-testid="user-role-select"]').attributes('disabled'))
+      .toBeDefined();
+  });
+
   it('hides management actions for view-only users', async () => {
     const wrapper = await mountLoadedPage();
     grantFullPermissions();

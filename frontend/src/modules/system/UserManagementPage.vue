@@ -116,7 +116,8 @@ const columns = [
 
 const organizationOptions = computed<OrgTreeResponse[]>(() => flattenOrganizations(organizations.value));
 
-const canCreate = computed(() => permissions.hasPermission('system:user:create'));
+const canCreate = computed(() => permissions.hasPermission('system:user:create')
+  && permissions.hasPermission('system:user:assign-role'));
 const canUpdate = computed(() => permissions.hasPermission('system:user:update'));
 const canDelete = computed(() => permissions.hasPermission('system:user:delete'));
 const canAssignRoles = computed(() => permissions.hasPermission('system:user:assign-role'));
@@ -161,7 +162,7 @@ async function refreshUsers() {
 
 async function loadReferenceData() {
   const [roleResult, organizationResult] = await Promise.all([
-    loadRoles(),
+    canAssignRoles.value ? loadRoles() : Promise.resolve([]),
     loadOrganizations(),
   ]);
   roles.value = roleResult;
@@ -585,6 +586,7 @@ onMounted(async () => {
             data-testid="user-role-select"
             multiple
             required
+            :disabled="!canAssignRoles"
             class="h-28 w-full rounded-[var(--radius-control)] border border-border-default bg-surface-raised px-3 text-sm text-text-primary outline-none focus:ring-2 focus:ring-[var(--color-border-focus)]"
           >
             <option v-for="role in roles" :key="role.id" :value="role.id">

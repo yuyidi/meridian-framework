@@ -27,6 +27,7 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.mockito.ArgumentMatchers.any;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -77,6 +78,34 @@ class AuthenticationFlowIntegrationTests {
                         .string("Access-Control-Allow-Credentials", "true"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
                         .string("Access-Control-Allow-Headers", "x-meridian-refresh"));
+    }
+
+    @Test
+    void repeatedFailedLoginsAreThrottledWithAuth1007() throws Exception {
+        String username = "throttled-user-" + java.util.UUID.randomUUID();
+        String clientIp = "198.51.100.77";
+
+        for (int attempt = 0; attempt < 5; attempt++) {
+            mockMvc.perform(post("/api/auth/login")
+                            .header("X-Real-IP", clientIp)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .accept(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"username":"%s","password":"wrong-password"}
+                                    """.formatted(username)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(unifiedError("AUTH_1001", "Invalid username or password"));
+        }
+
+        mockMvc.perform(post("/api/auth/login")
+                        .header("X-Real-IP", clientIp)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"%s","password":"wrong-password"}
+                                """.formatted(username)))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(unifiedError("AUTH_1007", "Too many failed login attempts"));
     }
 
     @Test
@@ -209,6 +238,51 @@ class AuthenticationFlowIntegrationTests {
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isUnauthorized())
                 .andExpect(unifiedError("AUTH_1002", "Authentication required"));
+    }
+
+    @Test
+    void adminPasswordResetRevokesExistingRefreshTokens() throws Exception {
+        jdbcTemplate.update("UPDATE sys_user SET status = 1 WHERE username = ?", "flow-admin");
+        MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"flow-admin","password":"flow-admin-password-123"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        String accessToken = readString(loginResult, "$.data.accessToken");
+        String oldRefreshCookie = cookie(loginResult, "meridian_refresh_token");
+        Long userId = jdbcTemplate.queryForObject(
+                "SELECT id FROM sys_user WHERE username = ?",
+                Long.class,
+                "flow-admin"
+        );
+
+        mockMvc.perform(patch("/api/system/users/{id}/password", userId)
+                        .header("X-Meridian-Refresh", "1")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"password":"flow-admin-new-password-123"}
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/auth/refresh")
+                        .header("X-Meridian-Refresh", "1")
+                        .cookie(new jakarta.servlet.http.Cookie("meridian_refresh_token", oldRefreshCookie)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(unifiedError("AUTH_1004", "Invalid refresh token"));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"flow-admin","password":"flow-admin-new-password-123"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
     }
 
     private ResultMatcher unifiedError(String code, String message) {

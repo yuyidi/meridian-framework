@@ -27,3 +27,9 @@ meridian:
       name: meridian_refresh_token
       path: /api/auth
       secure: ${MERIDIAN_REFRESH_COOKIE_SECURE:false}
+    login-throttle:
+      account-failure-limit: ${MERIDIAN_LOGIN_ACCOUNT_FAILURE_LIMIT:5}
+      ip-failure-limit: ${MERIDIAN_LOGIN_IP_FAILURE_LIMIT:20}
+      window: ${MERIDIAN_LOGIN_THROTTLE_WINDOW_SECONDS:900}
+      max-tracked-keys: ${MERIDIAN_LOGIN_THROTTLE_MAX_TRACKED_KEYS:10000}
+      trusted-proxies: ${MERIDIAN_LOGIN_TRUSTED_PROXIES:127.0.0.1,::1}

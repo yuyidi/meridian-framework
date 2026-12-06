@@ -14,6 +14,7 @@ import com.meridian.modules.system.dto.UserUpdateRequest;
 import com.meridian.modules.system.entity.SysOrgEntity;
 import com.meridian.modules.system.entity.SysRoleEntity;
 import com.meridian.modules.system.entity.SysUserEntity;
+import com.meridian.modules.system.mapper.ProfileRefreshTokenMapper;
 import com.meridian.modules.system.mapper.SysOrgMapper;
 import com.meridian.modules.system.mapper.SysRoleMapper;
 import com.meridian.modules.system.mapper.SysUserMapper;
@@ -43,6 +44,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class SystemUserAdminService {
     private static final String SUPER_ADMIN_ROLE_CODE = "SUPER_ADMIN";
+    private static final String ASSIGN_ROLE_PERMISSION = "system:user:assign-role";
     private final String builtInAdminUsername;
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
@@ -53,6 +55,7 @@ public class SystemUserAdminService {
     private final SysOrgMapper orgMapper;
     private final PasswordEncoder passwordEncoder;
     private final TransactionTemplate transactionTemplate;
+    private final ProfileRefreshTokenMapper refreshTokenMapper;
 
     public SystemUserAdminService(
             SysUserMapper userMapper,
@@ -64,7 +67,8 @@ public class SystemUserAdminService {
             SysOrgMapper orgMapper,
             PasswordEncoder passwordEncoder,
             @Value("${meridian.security.initial-admin.username:admin}") String builtInAdminUsername,
-            TransactionTemplate transactionTemplate
+            TransactionTemplate transactionTemplate,
+            ProfileRefreshTokenMapper refreshTokenMapper
     ) {
         this.userMapper = userMapper;
         this.roleMapper = roleMapper;
@@ -78,6 +82,7 @@ public class SystemUserAdminService {
                 ? "admin"
                 : builtInAdminUsername;
         this.transactionTemplate = transactionTemplate;
+        this.refreshTokenMapper = refreshTokenMapper;
     }
 
     public UserDetailResponse detail(Long userId) {
@@ -103,6 +108,7 @@ public class SystemUserAdminService {
         }
         LinkedHashSet<Long> requestedRoleIds = normalizeRoleIds(parseRoleIds(request.roleIds()));
         Map<Long, SysRoleEntity> availableRoles = requireActiveRoles(requestedRoleIds);
+        requireRoleAssignmentPermission(currentUserId);
         enforceRoleTransition(currentUserId, IdWorker.getId(), requestIncludesSuperAdmin(availableRoles), false);
         requireValidNewPassword(request.password(), username);
         requireValidStatus(request.status());
@@ -136,6 +142,11 @@ public class SystemUserAdminService {
         requireActiveOrg(organization, orgId);
         LinkedHashSet<Long> requestedRoleIds = normalizeRoleIds(parseRoleIds(request.roleIds()));
         Map<Long, SysRoleEntity> availableRoles = requireActiveRoles(requestedRoleIds);
+        Set<Long> currentRoleIds = Set.copyOf(userRoleMapper.selectRoleIdsByUserId(userId));
+        boolean rolesChanged = !requestedRoleIds.equals(currentRoleIds);
+        if (rolesChanged) {
+            requireRoleAssignmentPermission(currentUserId);
+        }
         enforceRoleTransition(
                 currentUserId,
                 userId,
@@ -158,7 +169,9 @@ public class SystemUserAdminService {
 
         transactionTemplate.executeWithoutResult(status -> {
             userMapper.update(null, update);
-            replaceUserRoles(userId, requestedRoleIds);
+            if (rolesChanged) {
+                replaceUserRoles(userId, requestedRoleIds);
+            }
         });
         return toUserDetailResponse(user);
     }
@@ -230,9 +243,19 @@ public class SystemUserAdminService {
                     "Only a current SUPER_ADMIN may reset a SUPER_ADMIN password"
             );
         }
-        UpdateWrapper<SysUserEntity> update = new UpdateWrapper<>();
-        update.eq("id", userId).set("password_hash", passwordEncoder.encode(request.password()));
-        userMapper.update(null, update);
+        transactionTemplate.executeWithoutResult(status -> {
+            UpdateWrapper<SysUserEntity> update = new UpdateWrapper<>();
+            update.eq("id", userId).set("password_hash", passwordEncoder.encode(request.password()));
+            int updated = userMapper.update(null, update);
+            if (updated != 1) {
+                throw new BusinessException(
+                        StandardErrorCode.COMMON_NOT_FOUND,
+                        "User does not exist: " + userId,
+                        404
+                );
+            }
+            refreshTokenMapper.revokeAllByUserId(userId, LocalDateTime.now());
+        });
     }
 
     public PageResult<UserPageResponse> pageUsers(UserPageRequest request) {
@@ -449,6 +472,17 @@ public class SystemUserAdminService {
                 && role.getId() != null
                 && Objects.equals(role.getDeleted(), 0)
                 && Objects.equals(role.getStatus(), 1);
+    }
+
+    private void requireRoleAssignmentPermission(Long currentUserId) {
+        Set<String> permissions = permissionService.loadPermissions(currentUserId);
+        if (permissions == null || !permissions.contains(ASSIGN_ROLE_PERMISSION)) {
+            throw new BusinessException(
+                    StandardErrorCode.AUTH_FORBIDDEN,
+                    "Permission denied",
+                    403
+            );
+        }
     }
 
     private LinkedHashSet<Long> normalizeRoleIds(Set<Long> roleIds) {

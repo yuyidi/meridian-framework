@@ -18,6 +18,14 @@ public interface SysUserMapper extends BaseMapper<SysUserEntity> {
 
     @Select("""
             SELECT * FROM sys_user
+            WHERE username = #{username} AND deleted = 0
+            LIMIT 1
+            FOR UPDATE
+            """)
+    SysUserEntity selectActiveOrDisabledByUsernameForLogin(String username);
+
+    @Select("""
+            SELECT * FROM sys_user
             WHERE id = #{userId} AND deleted = 0
             LIMIT 1
             """)
