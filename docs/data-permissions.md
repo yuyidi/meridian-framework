@@ -9,6 +9,8 @@ Both checks must pass. A user with `system:user:list` but an `ORG_ONLY` scope ca
 
 This phase supports explicit, role-derived, organization-based row scoping. It does not rewrite SQL transparently.
 
+For closed hardening risks, accepted design boundaries, pipeline status, and future work, see [Known limitations and risk register](known-limitations.md).
+
 ## Scope model
 
 Each active role stores one scope in `sys_role.data_scope`.
@@ -229,10 +231,13 @@ Backend tests cover:
 - Default `SELF` when no active role scope exists.
 - Missing-organization behavior for organization-based scopes.
 - User, organization, login-log, and operation-log row predicates.
+- Literal handling of `%`, `_`, and `|` in `ORG_AND_CHILDREN` path predicates.
+- Login-log exclusion of a sibling organization under `ORG_AND_CHILDREN`.
 - User and organization mutation guards.
 - Role create/update `dataScope` storage, defaults, and validation.
 - MySQL/Flyway migration and built-in role seeds.
 - End-to-end API result codes, including exact `COMMON_0404` / `Data not found` / HTTP `404` behavior.
+- A real HTTP request for an organization-based scope with no current organization, including exact `COMMON_0002` / `Current user has no organization` / HTTP `400` behavior.
 
 Primary backend test classes are `DataScopeResolverTest`, the system service tests for users/organizations/logs/roles, `DataPermissionsIntegrationTests`, and `RbacAuthorizationIntegrationTests`.
 
@@ -283,4 +288,4 @@ Meridian data permissions currently do not include:
 - Data-permission caching
 - A hidden SQL interceptor or automatic global row filtering
 
-There are also no per-user scope overrides, rule expressions, or generic ownership claims for arbitrary business tables. New modules must add explicit filters and tests.
+There are also no per-user scope overrides, rule expressions, or generic ownership claims for arbitrary business tables. New modules must add explicit filters and tests. See [known limitations and risk register](known-limitations.md) for status, impacts, and follow-up triggers.

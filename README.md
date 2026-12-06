@@ -77,7 +77,7 @@ See [docs/authorization.md](docs/authorization.md) for the role/menu/permission 
 
 ## Data permissions
 
-See [docs/data-permissions.md](docs/data-permissions.md) for the four role-based data scopes, effective-scope precedence, supported system APIs, row filters, mutation guards, error behavior, and testing.
+See [docs/data-permissions.md](docs/data-permissions.md) for the four role-based data scopes, effective-scope precedence, supported system APIs, row filters, mutation guards, error behavior, and testing. The known limitations and residual risks are tracked in [docs/known-limitations.md](docs/known-limitations.md).
 
 ## System management
 
@@ -123,4 +123,4 @@ pnpm test:e2e
 
 ## CI
 
-GitHub Actions 使用 Java 17、Node 22 和 pnpm 9.9.0，执行后端 Maven verification、前端 Vitest、TypeScript typecheck 和 production build。
+GitHub Actions 使用 Java 17、Node 22 和 pnpm 9.9.0，执行后端 Maven verification、前端 Vitest、TypeScript typecheck、production build、Docker Compose 校验，以及后端/前端镜像构建。当前工作流是 CI；仓库还没有完整的 CD/release 流水线。
