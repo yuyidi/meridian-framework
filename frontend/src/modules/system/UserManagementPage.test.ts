@@ -205,6 +205,34 @@ describe('UserManagementPage', () => {
     expect(loadUsers).toHaveBeenCalledWith({ page: 1, size: 20, keyword: 'new' });
   });
 
+  it('includes child organizations in the create form organization selector', async () => {
+    vi.mocked(loadOrganizations).mockResolvedValue([{
+      id: '1',
+      parentId: null,
+      name: 'Meridian',
+      path: '/1/',
+      sort: 1,
+      status: 1,
+      children: [{
+        id: '2',
+        parentId: '1',
+        name: '华东分部',
+        path: '/1/2/',
+        sort: 2,
+        status: 1,
+        children: [],
+      }],
+    }]);
+
+    const wrapper = await mountLoadedPage();
+    await wrapper.find('[data-testid="create-user"]').trigger('click');
+    await flushPromises();
+
+    const options = wrapper.find('[data-testid="user-org"]').findAll('option');
+    expect(options.map((option) => option.element.value)).toEqual(['', '1', '2']);
+    expect(options.map((option) => option.text())).toEqual(['请选择组织', 'Meridian', '华东分部']);
+  });
+
   it('submits a valid create request and refreshes the list', async () => {
     const wrapper = await mountLoadedPage();
     vi.mocked(createUser).mockResolvedValue(detail);

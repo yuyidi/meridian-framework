@@ -39,6 +39,13 @@ function userRow(row: Record<string, unknown>): UserPageResponse {
   return row as unknown as UserPageResponse;
 }
 
+function flattenOrganizations(nodes: OrgTreeResponse[]): OrgTreeResponse[] {
+  return nodes.flatMap((organization) => [
+    organization,
+    ...flattenOrganizations(organization.children),
+  ]);
+}
+
 interface UserFormState {
   username: string;
   nickname: string;
@@ -106,6 +113,8 @@ const columns = [
   { key: 'status', label: '状态' },
   { key: 'actions', label: '操作', align: 'right' as const },
 ];
+
+const organizationOptions = computed<OrgTreeResponse[]>(() => flattenOrganizations(organizations.value));
 
 const canCreate = computed(() => permissions.hasPermission('system:user:create'));
 const canUpdate = computed(() => permissions.hasPermission('system:user:update'));
@@ -563,7 +572,7 @@ onMounted(async () => {
             class="h-9 w-full rounded-[var(--radius-control)] border border-border-default bg-surface-raised px-3 text-sm text-text-primary outline-none focus:ring-2 focus:ring-[var(--color-border-focus)]"
           >
             <option value="" disabled>请选择组织</option>
-            <option v-for="organization in organizations" :key="organization.id" :value="organization.id">
+            <option v-for="organization in organizationOptions" :key="organization.id" :value="organization.id">
               {{ organization.name }}
             </option>
           </select>
