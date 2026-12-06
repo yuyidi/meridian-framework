@@ -51,7 +51,10 @@ class SystemLoginLogServiceTest {
     private static final Long CURRENT_USER_ID = 50L;
     private static final Long ROOT_ORG_ID = 10L;
     private static final Long CHILD_ORG_ID = 11L;
+    private static final Long SIBLING_ORG_ID = 12L;
+    private static final Long SIBLING_USER_ID = 53L;
     private static final String ROOT_ORG_PATH = "/root/";
+    private static final String SIBLING_ORG_PATH = "/root-other/";
 
     private DataSource dataSource;
     private DataScopeResolver dataScopeResolver;
@@ -156,7 +159,7 @@ class SystemLoginLogServiceTest {
     }
 
     @Test
-    void orgAndChildrenScopeReturnsLogsForCurrentAndDescendantOrganizations() {
+    void orgAndChildrenScopeReturnsCurrentAndDescendantLogsAndExcludesSiblingOrganization() {
         seedScopedLoginFixture();
         whenResolverReturns(DataScope.ORG_AND_CHILDREN);
 
@@ -165,7 +168,8 @@ class SystemLoginLogServiceTest {
         assertThat(result.getTotal()).isEqualTo(3);
         assertThat(result.getRecords())
                 .extracting(LoginLogResponse::id)
-                .containsExactly("52", "51", "50");
+                .containsExactly("52", "51", "50")
+                .doesNotContain(String.valueOf(SIBLING_USER_ID));
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
@@ -368,7 +372,7 @@ class SystemLoginLogServiceTest {
     }
 
     private void seedScopedLoginFixture() {
-        seedScopedLoginFixture(ROOT_ORG_PATH, ROOT_ORG_PATH + CHILD_ORG_ID + "/", "/outside/");
+        seedScopedLoginFixture(ROOT_ORG_PATH, ROOT_ORG_PATH + CHILD_ORG_ID + "/", SIBLING_ORG_PATH);
     }
 
     private void seedScopedLoginFixture(
@@ -378,11 +382,11 @@ class SystemLoginLogServiceTest {
     ) {
         insertOrg(ROOT_ORG_ID, rootOrgPath);
         insertOrg(CHILD_ORG_ID, childOrgPath);
-        insertOrg(12L, siblingOrgPath);
+        insertOrg(SIBLING_ORG_ID, siblingOrgPath);
         insertUser(CURRENT_USER_ID, ROOT_ORG_ID);
         insertUser(51L, ROOT_ORG_ID);
         insertUser(52L, CHILD_ORG_ID);
-        insertUser(53L, 12L);
+        insertUser(SIBLING_USER_ID, SIBLING_ORG_ID);
 
         insertLogin(
                 CURRENT_USER_ID,
@@ -415,13 +419,13 @@ class SystemLoginLogServiceTest {
                 LOGIN_AT.plusNanos(2)
         );
         insertLogin(
-                53L,
-                "outside-user",
-                53L,
+                SIBLING_USER_ID,
+                "sibling-user",
+                SIBLING_USER_ID,
                 "SUCCESS",
                 null,
                 "127.0.0.1",
-                "Agent outside",
+                "Agent sibling",
                 LOGIN_AT.plusNanos(3)
         );
         insertLogin(

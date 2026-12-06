@@ -527,6 +527,24 @@ class DataPermissionsIntegrationTests {
         assertThat(loginLogUsernames(data(selfLoginLogsResult).path("records")))
                 .doesNotContain(unknownUsername);
 
+        // Scenario 10b: an organization-based scope without a current organization returns COMMON_0002.
+        jdbcTemplate.update(
+                "UPDATE sys_user SET org_id = NULL WHERE id = ?",
+                Long.valueOf(orgOnlyUser.userId())
+        );
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT org_id FROM sys_user WHERE id = ?",
+                Long.class,
+                Long.valueOf(orgOnlyUser.userId())
+        )).isNull();
+        LoginSession rootlessOrgOnlyToken = login(orgOnlyUser.username(), orgOnlyUser.password());
+        getJson(
+                "/api/system/users?keyword=" + orgOnlyUser.username() + "&page=1&size=10",
+                rootlessOrgOnlyToken.accessToken()
+        )
+                .andExpect(status().isBadRequest())
+                .andExpect(exactUnifiedError("COMMON_0002", "Current user has no organization"));
+
         // Scenario 12: representative success and error responses keep the exact Result fields.
         MvcResult representativeSuccess = getOk(
                         "/api/system/users?keyword=dp-it-&page=1&size=10",
