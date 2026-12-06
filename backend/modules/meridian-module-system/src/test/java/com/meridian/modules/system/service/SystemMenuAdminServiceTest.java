@@ -20,7 +20,7 @@ import com.meridian.modules.system.web.MenuAdminController;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.util.List;
@@ -344,11 +344,11 @@ class SystemMenuAdminServiceTest {
         Method delete = MenuAdminController.class.getMethod("delete", Long.class);
 
         assertThat(create.getAnnotation(PostMapping.class).value()).containsExactly("/menus");
-        assertThat(create.getAnnotation(RequirePermission.class).value()).isEqualTo("system:menu:create");
+        assertThat(create.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:menu:create')");
         assertThat(update.getAnnotation(PutMapping.class).value()).containsExactly("/menus/{id}");
-        assertThat(update.getAnnotation(RequirePermission.class).value()).isEqualTo("system:menu:update");
+        assertThat(update.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:menu:update')");
         assertThat(delete.getAnnotation(DeleteMapping.class).value()).containsExactly("/menus/{id}");
-        assertThat(delete.getAnnotation(RequirePermission.class).value()).isEqualTo("system:menu:delete");
+        assertThat(delete.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:menu:delete')");
 
         ParameterizedType createResult = (ParameterizedType) create.getGenericReturnType();
         assertThat(createResult.getActualTypeArguments()).containsExactly(MenuDetailResponse.class);

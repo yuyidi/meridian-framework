@@ -8,7 +8,7 @@ import com.meridian.modules.system.service.SystemProfileService;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import jakarta.validation.Valid;
 import org.springframework.security.core.Authentication;
@@ -35,14 +35,14 @@ public class ProfileController {
     }
 
     @PutMapping("/profile")
-    @RequirePermission("profile:self:update")
+    @PreAuthorize("hasAuthority('PERMISSION_profile:self:update')")
     @OperationLog(module = "个人中心", action = "更新资料")
     public Result<ProfileResponse> update(@Valid @RequestBody ProfileUpdateRequest request) {
         return Result.success(profileService.updateProfile(currentUserId(), request));
     }
 
     @PatchMapping("/password")
-    @RequirePermission("profile:self:change-password")
+    @PreAuthorize("hasAuthority('PERMISSION_profile:self:change-password')")
     @OperationLog(module = "个人中心", action = "修改密码")
     public Result<Void> changePassword(@Valid @RequestBody PasswordChangeRequest request) {
         profileService.changePassword(currentUserId(), request);

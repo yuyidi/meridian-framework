@@ -93,7 +93,7 @@ meridian-server
 | `meridian-platform-core` | Unified responses, errors, exceptions, and pagination |
 | `meridian-platform-web` | OpenAPI, CORS, and global web exception handling |
 | `meridian-platform-data` | MyBatis-Plus configuration and pagination |
-| `meridian-platform-security` | JWT, Spring Security, current-user reload, permission aspect |
+| `meridian-platform-security` | JWT, Spring Security, authorization snapshot, method security |
 | `meridian-platform-logging` | Logging module boundary; currently no production Java classes |
 | `meridian-module-system` | System management, RBAC, logs, dictionaries, data permissions |
 | `meridian-module-auth` | Login, refresh-token rotation, logout, login logs |
@@ -202,8 +202,7 @@ Spring Security filter chain:
 - Public login, refresh, logout, health, actuator, and OpenAPI endpoints
 - All other endpoints authenticated
 - OAuth2 Resource Server JWT decoding
-- `ActiveUserFilter` after bearer-token authentication
-- `PermissionAuthorizationAspect`
+- Official `@EnableMethodSecurity`
 - BCrypt password encoder
 
 ### `SecurityErrorWriter`
@@ -216,16 +215,11 @@ Issues and validates access tokens.
 
 ### `MeridianJwtConverter`
 
-Converts a decoded JWT into a `MeridianAuthenticationToken`.
+Converts a decoded JWT and its `authorities` claim into a `MeridianAuthenticationToken`.
 
-### `PermissionAuthorizationAspect`
+### `SecurityAuthorizationExceptionHandler`
 
-Enforces `@RequirePermission`:
-
-1. Requires `MeridianAuthenticationToken`
-2. Validates the permission-code format
-3. Allows `ROLE_SUPER_ADMIN` or exact `PERMISSION_<code>`
-4. Otherwise rejects with 403
+Converts Spring Security `AccessDeniedException` from `@PreAuthorize` into the unified `AUTH_1003` response.
 
 ### `PermissionCodeValidator`
 
@@ -235,10 +229,6 @@ Validates permission-code syntax.
 
 SPI for loading permissions and role codes by user ID. Implemented by `SystemPermissionService`.
 
-### `RequirePermission`
-
-Method-level endpoint permission annotation.
-
 ### `OpaqueTokenGenerator`
 
 Creates opaque refresh-token values.
@@ -246,10 +236,6 @@ Creates opaque refresh-token values.
 ### `TokenHasher`
 
 SHA-256 hashes refresh tokens before persistence.
-
-### `ActiveUserFilter`
-
-After JWT authentication, reloads the current user and authorities. Disabled or deleted users become unauthenticated.
 
 ### `AuthUser`
 
@@ -511,9 +497,9 @@ HTTP request
   ↓
 Spring Security JWT authentication
   ↓
-ActiveUserFilter reloads current user and authorities
+JWT authorities become Meridian authentication authorities
   ↓
-@RequirePermission endpoint authorization
+@PreAuthorize method authorization
   ↓
 Service resolves DataScopeContext
   ↓

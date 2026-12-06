@@ -24,7 +24,7 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -301,7 +301,8 @@ class SystemRoleServiceTest {
         Method method = controller.getClass().getMethod(methodName, parameterTypes);
         GetMapping mapping = method.getAnnotation(GetMapping.class);
         assertThat(mapping).isNotNull();
-        assertThat(method.getAnnotation(RequirePermission.class).value()).isEqualTo(permission);
+        assertThat(method.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_" + permission + "')");
         assertThat(method.getReturnType()).isEqualTo(returnType);
         assertThat(mapping.value()).isNotEmpty();
         assertThat(controller.getClass().getAnnotation(RequestMapping.class).value())
@@ -313,8 +314,8 @@ class SystemRoleServiceTest {
                 "assignRoleMenus", Long.class, RoleMenuAssignRequest.class);
         PutMapping mapping = method.getAnnotation(PutMapping.class);
         assertThat(mapping).isNotNull();
-        assertThat(method.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("system:role:assign-menu");
+        assertThat(method.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_system:role:assign-menu')");
         assertThat(method.getReturnType())
                 .isEqualTo(com.meridian.platform.core.result.Result.class);
         assertThat(mapping.value()).isNotEmpty();

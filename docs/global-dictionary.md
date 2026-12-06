@@ -280,7 +280,7 @@ Migration V6 seeds the `/system/dicts` menu, action records, and assignments for
 | Update dictionary item | `system:dict-item:update` |
 | Delete dictionary item | `system:dict-item:delete` |
 
-Every backend route is annotated with `@RequirePermission`. Frontend route and button checks only improve the interface; backend enforcement is the security boundary. Ordinary users without the required permission receive the unified `AUTH_1003` error with HTTP `403`.
+Every backend route uses Spring Security `@PreAuthorize` with the exact `PERMISSION_*` authority. Frontend route and button checks only improve the interface; backend enforcement is the security boundary. Ordinary users without the required permission receive the unified `AUTH_1003` error with HTTP `403`.
 
 All mutating controller methods are annotated with `@OperationLog(module = "字典管理", ...)`. The operation-log aspect records the operation, method, path, request parameters, response code, and error message as described in [profile-and-logs.md](profile-and-logs.md).
 

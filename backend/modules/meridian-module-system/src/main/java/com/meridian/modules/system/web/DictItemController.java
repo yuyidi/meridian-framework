@@ -10,7 +10,7 @@ import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,7 +31,7 @@ public class DictItemController {
     }
 
     @GetMapping("/dicts/{typeId}/items")
-    @RequirePermission("system:dict-item:list")
+    @PreAuthorize("hasAuthority('PERMISSION_system:dict-item:list')")
     public Result<PageResult<DictItemResponse>> page(
             @PathVariable String typeId,
             DictItemPageRequest request
@@ -40,7 +40,7 @@ public class DictItemController {
     }
 
     @PostMapping("/dicts/{typeId}/items")
-    @RequirePermission("system:dict-item:create")
+    @PreAuthorize("hasAuthority('PERMISSION_system:dict-item:create')")
     @OperationLog(module = "字典管理", action = "创建字典项")
     public Result<DictItemResponse> create(
             @PathVariable String typeId,
@@ -50,7 +50,7 @@ public class DictItemController {
     }
 
     @PutMapping("/dicts/{typeId}/items/{itemId}")
-    @RequirePermission("system:dict-item:update")
+    @PreAuthorize("hasAuthority('PERMISSION_system:dict-item:update')")
     @OperationLog(module = "字典管理", action = "更新字典项")
     public Result<DictItemResponse> update(
             @PathVariable String typeId,
@@ -65,7 +65,7 @@ public class DictItemController {
     }
 
     @DeleteMapping("/dicts/{typeId}/items/{itemId}")
-    @RequirePermission("system:dict-item:delete")
+    @PreAuthorize("hasAuthority('PERMISSION_system:dict-item:delete')")
     @OperationLog(module = "字典管理", action = "删除字典项")
     public Result<Void> delete(
             @PathVariable String typeId,

@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
@@ -51,7 +52,7 @@ public class JwtTokenService {
         ));
     }
 
-    public IssuedToken issueAccessToken(Long userId, String username) {
+    public IssuedToken issueAccessToken(Long userId, String username, Collection<String> authorities) {
         Instant issuedAt = Instant.now();
         Instant expiresAt = issuedAt.plus(properties.accessTokenTtlSeconds());
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -62,6 +63,7 @@ public class JwtTokenService {
                 .expiresAt(expiresAt)
                 .claim("username", username)
                 .claim("token_use", "access")
+                .claim("authorities", List.copyOf(authorities))
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         String token = encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
@@ -126,10 +128,30 @@ public class JwtTokenService {
                         "https://tools.ietf.org/html/rfc6750#section-3.1"
                 ));
             }
+            if (!hasValidAuthorities(jwt)) {
+                errors.add(new OAuth2Error(
+                        "invalid_token",
+                        "Access token authorities claim is required and must contain strings",
+                        "https://tools.ietf.org/html/rfc6750#section-3.1"
+                ));
+            }
             return errors.isEmpty()
                     ? OAuth2TokenValidatorResult.success()
                     : OAuth2TokenValidatorResult.failure(errors);
         };
+    }
+
+    private boolean hasValidAuthorities(Jwt jwt) {
+        Object claim = jwt.getClaim("authorities");
+        if (!(claim instanceof Collection<?> authorities)) {
+            return false;
+        }
+        for (Object authority : authorities) {
+            if (!(authority instanceof String value) || value.isBlank()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public long accessTtlSeconds() {

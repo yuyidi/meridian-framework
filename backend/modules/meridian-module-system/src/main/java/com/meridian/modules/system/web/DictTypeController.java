@@ -11,7 +11,7 @@ import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,26 +34,26 @@ public class DictTypeController {
     }
 
     @GetMapping("/dicts")
-    @RequirePermission("system:dict:list")
+    @PreAuthorize("hasAuthority('PERMISSION_system:dict:list')")
     public Result<PageResult<DictTypeResponse>> page(DictTypePageRequest request) {
         return Result.success(dictTypeService.pageDictTypes(request));
     }
 
     @GetMapping("/dicts/by-code/{code}/items")
-    @RequirePermission("system:dict:list")
+    @PreAuthorize("hasAuthority('PERMISSION_system:dict:list')")
     public Result<List<DictItemOptionResponse>> options(@PathVariable String code) {
         return Result.success(dictTypeService.loadOptionsByCode(code));
     }
 
     @PostMapping("/dicts")
-    @RequirePermission("system:dict:create")
+    @PreAuthorize("hasAuthority('PERMISSION_system:dict:create')")
     @OperationLog(module = "字典管理", action = "创建字典")
     public Result<DictTypeResponse> create(@Valid @RequestBody DictTypeCreateRequest request) {
         return Result.success(dictTypeService.createDictType(request));
     }
 
     @PutMapping("/dicts/{id}")
-    @RequirePermission("system:dict:update")
+    @PreAuthorize("hasAuthority('PERMISSION_system:dict:update')")
     @OperationLog(module = "字典管理", action = "更新字典")
     public Result<DictTypeResponse> update(
             @PathVariable String id,
@@ -63,7 +63,7 @@ public class DictTypeController {
     }
 
     @DeleteMapping("/dicts/{id}")
-    @RequirePermission("system:dict:delete")
+    @PreAuthorize("hasAuthority('PERMISSION_system:dict:delete')")
     @OperationLog(module = "字典管理", action = "删除字典")
     public Result<Void> delete(@PathVariable String id) {
         dictTypeService.deleteDictType(parseId(id));

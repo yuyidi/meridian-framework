@@ -25,7 +25,7 @@ import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.meridian.platform.security.user.CurrentPrincipal;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.lang.reflect.Method;
@@ -1193,7 +1193,7 @@ class SystemUserAdminServiceTest {
         GetMapping getMapping = pageMethod.getAnnotation(GetMapping.class);
         assertThat(getMapping).isNotNull();
         assertThat(getMapping.value()).containsExactly("/users");
-        assertThat(pageMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:list");
+        assertThat(pageMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:user:list')");
         assertThat(pageMethod.getReturnType()).isEqualTo(Result.class);
         assertThat(pageMethod.getGenericReturnType()).isInstanceOf(ParameterizedType.class);
         assertThat(((ParameterizedType) pageMethod.getGenericReturnType()).getRawType()).isEqualTo(Result.class);
@@ -1206,7 +1206,7 @@ class SystemUserAdminServiceTest {
         GetMapping rolesMapping = getMethod.getAnnotation(GetMapping.class);
         assertThat(rolesMapping).isNotNull();
         assertThat(rolesMapping.value()).containsExactly("/users/{userId}/roles");
-        assertThat(getMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:assign-role");
+        assertThat(getMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:user:assign-role')");
         assertThat(getMethod.getGenericReturnType()).isInstanceOf(ParameterizedType.class);
         assertActualType(getMethod.getGenericReturnType(), Result.class, UserRolesResponse.class);
         assertThat(getMethod.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
@@ -1216,8 +1216,8 @@ class SystemUserAdminServiceTest {
         PutMapping putMapping = assignMethod.getAnnotation(PutMapping.class);
         assertThat(putMapping).isNotNull();
         assertThat(putMapping.value()).containsExactly("/users/{userId}/roles");
-        assertThat(assignMethod.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("system:user:assign-role");
+        assertThat(assignMethod.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_system:user:assign-role')");
         assertThat(assignMethod.getReturnType()).isEqualTo(Result.class);
         assertThat(assignMethod.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
         assertThat(assignMethod.getParameters()[1].getAnnotation(RequestBody.class)).isNotNull();
@@ -1225,14 +1225,14 @@ class SystemUserAdminServiceTest {
         Method detailMethod = UserAdminController.class.getMethod("detail", Long.class);
         GetMapping detailMapping = detailMethod.getAnnotation(GetMapping.class);
         assertThat(detailMapping.value()).containsExactly("/users/{id}");
-        assertThat(detailMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:list");
+        assertThat(detailMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:user:list')");
         assertActualType(detailMethod.getGenericReturnType(), Result.class, UserDetailResponse.class);
         assertThat(detailMethod.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
 
         Method createMethod = UserAdminController.class.getMethod("create", UserCreateRequest.class);
         PostMapping createMapping = createMethod.getAnnotation(PostMapping.class);
         assertThat(createMapping.value()).containsExactly("/users");
-        assertThat(createMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:create");
+        assertThat(createMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:user:create')");
         assertActualType(createMethod.getGenericReturnType(), Result.class, UserDetailResponse.class);
         assertThat(createMethod.getParameters()[0].getAnnotation(Valid.class)).isNotNull();
         assertThat(createMethod.getParameters()[0].getAnnotation(RequestBody.class)).isNotNull();
@@ -1240,25 +1240,25 @@ class SystemUserAdminServiceTest {
         Method updateMethod = UserAdminController.class.getMethod("update", Long.class, UserUpdateRequest.class);
         PutMapping updateMapping = updateMethod.getAnnotation(PutMapping.class);
         assertThat(updateMapping.value()).containsExactly("/users/{id}");
-        assertThat(updateMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:update");
+        assertThat(updateMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:user:update')");
         assertActualType(updateMethod.getGenericReturnType(), Result.class, UserDetailResponse.class);
 
         Method deleteMethod = UserAdminController.class.getMethod("delete", Long.class);
         DeleteMapping deleteMapping = deleteMethod.getAnnotation(DeleteMapping.class);
         assertThat(deleteMapping.value()).containsExactly("/users/{id}");
-        assertThat(deleteMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:delete");
+        assertThat(deleteMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:user:delete')");
         assertActualType(deleteMethod.getGenericReturnType(), Result.class, Void.class);
 
         Method statusMethod = UserAdminController.class.getMethod("changeStatus", Long.class, UserStatusRequest.class);
         PatchMapping statusMapping = statusMethod.getAnnotation(PatchMapping.class);
         assertThat(statusMapping.value()).containsExactly("/users/{id}/status");
-        assertThat(statusMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:update");
+        assertThat(statusMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:user:update')");
         assertActualType(statusMethod.getGenericReturnType(), Result.class, Void.class);
 
         Method resetMethod = UserAdminController.class.getMethod("resetPassword", Long.class, UserResetPasswordRequest.class);
         PatchMapping resetMapping = resetMethod.getAnnotation(PatchMapping.class);
         assertThat(resetMapping.value()).containsExactly("/users/{id}/password");
-        assertThat(resetMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:user:reset-password");
+        assertThat(resetMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:user:reset-password')");
         assertActualType(resetMethod.getGenericReturnType(), Result.class, Void.class);
 
         Type roleIdsType = UserRoleAssignRequest.class.getRecordComponents()[0].getGenericType();

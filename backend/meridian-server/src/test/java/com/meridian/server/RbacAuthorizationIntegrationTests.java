@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -156,7 +157,8 @@ class RbacAuthorizationIntegrationTests {
     @Test
     void rbacAuthorizationCoversSeededAdministrationAndRuntimeAssignments() throws Exception {
         String adminToken = login("rbac-admin", "rbac-admin-synthetic-password-123");
-        String ordinaryToken = login(ordinaryUsername, ordinaryPassword);
+        MvcResult ordinaryLoginResult = loginResult(ordinaryUsername, ordinaryPassword);
+        String ordinaryToken = data(ordinaryLoginResult).path("accessToken").asText();
 
         // SUPER_ADMIN receives every visible seeded navigation node, including all system pages.
         MvcResult adminMenusResult = getJson("/api/me/menus", adminToken)
@@ -295,30 +297,56 @@ class RbacAuthorizationIntegrationTests {
         assertThat(toSet(data(ordinaryPermissionsResult)))
                 .containsExactly("profile:self:view", "system:role:list");
 
-        // Role-list access is granted, while an unrelated protected selector remains forbidden.
+        // The access token is an authorization snapshot. Runtime role assignment does not mutate it.
         getJson("/api/system/roles", ordinaryToken)
+                .andExpect(status().isForbidden())
+                .andExpect(exactUnifiedError("AUTH_1003", "Permission denied"));
+        String refreshedOrdinaryToken = refresh(refreshToken(ordinaryLoginResult));
+        getJson("/api/system/roles", refreshedOrdinaryToken)
                 .andExpect(status().isOk())
                 .andExpect(successContract())
                 .andExpect(jsonPath("$.data[0].id").value("1"))
                 .andExpect(jsonPath("$.data[0].code").value("SUPER_ADMIN"));
-        getJson("/api/system/users", ordinaryToken)
+        getJson("/api/system/users", refreshedOrdinaryToken)
                 .andExpect(status().isForbidden())
                 .andExpect(exactUnifiedError("AUTH_1003", "Permission denied"));
 
-        // Disabling the database user invalidates its still-valid bearer token on the next request.
+        // Authentication remains valid until token expiry; business reads may independently filter the user.
         jdbcTemplate.update("UPDATE sys_user SET status = 0 WHERE id = ?", ORDINARY_USER_ID);
-        getJson("/api/me/profile", ordinaryToken)
-                .andExpect(status().isUnauthorized())
-                .andExpect(exactUnifiedError("AUTH_1002", "Authentication required"));
+        getJson("/api/me/permissions", refreshedOrdinaryToken)
+                .andExpect(status().isOk())
+                .andExpect(successContract())
+                .andExpect(jsonPath("$.data").isEmpty());
     }
 
     private String login(String username, String password) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/auth/login")
+        return data(loginResult(username, password)).path("accessToken").asText();
+    }
+
+    private MvcResult loginResult(String username, String password) throws Exception {
+        return mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"username":"%s","password":"%s"}
                                 """.formatted(username, password)))
+                .andExpect(status().isOk())
+                .andExpect(successContract())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andReturn();
+    }
+
+    private String refreshToken(MvcResult loginResult) {
+        Cookie cookie = loginResult.getResponse().getCookie("meridian_refresh_token");
+        assertThat(cookie).isNotNull();
+        return cookie.getValue();
+    }
+
+    private String refresh(String refreshToken) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/refresh")
+                        .header("X-Meridian-Refresh", "1")
+                        .cookie(new Cookie("meridian_refresh_token", refreshToken))
+                        .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(successContract())
                 .andExpect(jsonPath("$.data.accessToken").isNotEmpty())

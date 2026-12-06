@@ -20,7 +20,7 @@ import com.meridian.modules.system.web.ProfileController;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.meridian.platform.security.user.AuthUser;
 import com.meridian.platform.security.user.CurrentPrincipal;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
@@ -265,19 +265,19 @@ class SystemProfileServiceTest {
                 .containsExactly("/api/me");
         Method profileMethod = ProfileController.class.getMethod("profile");
         assertThat(profileMethod.getAnnotation(GetMapping.class).value()).containsExactly("/profile");
-        assertThat(profileMethod.getAnnotation(RequirePermission.class)).isNull();
+        assertThat(profileMethod.getAnnotation(PreAuthorize.class)).isNull();
         Method updateMethod = ProfileController.class.getMethod("update", ProfileUpdateRequest.class);
         assertThat(updateMethod.getAnnotation(PutMapping.class).value()).containsExactly("/profile");
-        assertThat(updateMethod.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("profile:self:update");
+        assertThat(updateMethod.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_profile:self:update')");
         assertThat(updateMethod.getAnnotation(com.meridian.modules.system.annotation.OperationLog.class).module())
                 .isEqualTo("个人中心");
         assertThat(updateMethod.getAnnotation(com.meridian.modules.system.annotation.OperationLog.class).action())
                 .isEqualTo("更新资料");
         Method passwordMethod = ProfileController.class.getMethod("changePassword", PasswordChangeRequest.class);
         assertThat(passwordMethod.getAnnotation(PatchMapping.class).value()).containsExactly("/password");
-        assertThat(passwordMethod.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("profile:self:change-password");
+        assertThat(passwordMethod.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_profile:self:change-password')");
         assertThat(passwordMethod.getAnnotation(com.meridian.modules.system.annotation.OperationLog.class).module())
                 .isEqualTo("个人中心");
         assertThat(passwordMethod.getAnnotation(com.meridian.modules.system.annotation.OperationLog.class).action())

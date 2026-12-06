@@ -3,18 +3,27 @@ package com.meridian.server;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.time.Instant;
+import java.util.UUID;
 import java.util.stream.Collectors;
+import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import com.meridian.platform.security.config.JwtProperties;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -64,6 +73,9 @@ class AuthenticationFlowIntegrationTests {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private JwtProperties jwtProperties;
 
     @Test
     void refreshPreflightUsesSecurityCorsConfigurationForCredentialAuth() throws Exception {
@@ -175,7 +187,7 @@ class AuthenticationFlowIntegrationTests {
                 .andExpect(jsonPath("$.data[2].name").value("系统管理"))
                 .andExpect(jsonPath("$.data[2].children[1].name").value("角色管理"));
 
-        // 6. Permissions come from the database, not the JWT.
+        // 6. The current permission endpoint reads live authorization data for the UI.
         mockMvc.perform(get("/api/me/permissions")
                         .accept(MediaType.APPLICATION_JSON)
                         .header("Authorization", "Bearer " + accessToken))
@@ -231,11 +243,23 @@ class AuthenticationFlowIntegrationTests {
                 .collect(Collectors.joining());
         assertThat(clearedCookie).isEmpty();
 
-        // 10. A still-valid JWT cannot bypass user disablement in the database.
+        // 10. A still-valid JWT remains authenticated, while current-state queries filter the disabled user.
         jdbcTemplate.update("UPDATE sys_user SET status = 0 WHERE username = ?", "flow-admin");
-        mockMvc.perform(get("/api/me/profile")
+        mockMvc.perform(get("/api/me/permissions")
                         .accept(MediaType.APPLICATION_JSON)
                         .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    @Test
+    void legacyAccessTokenWithoutAuthoritiesIsRejected() throws Exception {
+        String legacyToken = legacyAccessToken();
+
+        mockMvc.perform(get("/api/me/permissions")
+                        .accept(MediaType.APPLICATION_JSON)
+                        .header("Authorization", "Bearer " + legacyToken))
                 .andExpect(status().isUnauthorized())
                 .andExpect(unifiedError("AUTH_1002", "Authentication required"));
     }
@@ -283,6 +307,25 @@ class AuthenticationFlowIntegrationTests {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
+    }
+
+    private String legacyAccessToken() {
+        SecretKeySpec key = new SecretKeySpec(
+                jwtProperties.secret().getBytes(StandardCharsets.UTF_8),
+                "HmacSHA256"
+        );
+        NimbusJwtEncoder encoder = NimbusJwtEncoder.withSecretKey(key).build();
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer(jwtProperties.issuer())
+                .subject("1")
+                .id(UUID.randomUUID().toString())
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plus(jwtProperties.accessTokenTtlSeconds()))
+                .claim("username", "flow-admin")
+                .claim("token_use", "access")
+                .build();
+        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+        return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 
     private ResultMatcher unifiedError(String code, String message) {

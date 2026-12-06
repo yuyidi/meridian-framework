@@ -5,7 +5,7 @@ import com.meridian.modules.system.dto.ConfigResponse;
 import com.meridian.modules.system.dto.ConfigUpdateRequest;
 import com.meridian.modules.system.service.SystemConfigService;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,14 +24,14 @@ public class ConfigController {
     }
 
     @GetMapping("/configs")
-    @RequirePermission("system:config:list")
+    @PreAuthorize("hasAuthority('PERMISSION_system:config:list')")
     public Result<List<ConfigResponse>> list() {
         return Result.success(configService.listConfigs());
     }
 
     @OperationLog(module = "系统配置", action = "更新配置")
     @PutMapping("/configs")
-    @RequirePermission("system:config:update")
+    @PreAuthorize("hasAuthority('PERMISSION_system:config:update')")
     public Result<Void> update(@Valid @RequestBody ConfigUpdateRequest request) {
         configService.updateConfigs(request);
         return Result.success();

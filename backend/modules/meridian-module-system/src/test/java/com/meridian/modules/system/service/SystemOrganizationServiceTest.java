@@ -21,7 +21,7 @@ import com.meridian.modules.system.web.OrganizationController;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.meridian.platform.security.user.CurrentPrincipal;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.lang.reflect.Method;
@@ -557,7 +557,7 @@ class SystemOrganizationServiceTest {
         Method listMethod = OrganizationController.class.getMethod("list");
         GetMapping listMapping = listMethod.getAnnotation(GetMapping.class);
         assertThat(listMapping.value()).containsExactly("/orgs");
-        assertThat(listMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:org:list");
+        assertThat(listMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:org:list')");
         assertThat(listMethod.getGenericReturnType()).isInstanceOf(ParameterizedType.class);
         ParameterizedType listResult = (ParameterizedType) listMethod.getGenericReturnType();
         assertThat(listResult.getRawType()).isEqualTo(Result.class);
@@ -567,7 +567,7 @@ class SystemOrganizationServiceTest {
         Method createMethod = OrganizationController.class.getMethod("create", OrgCreateRequest.class);
         PostMapping createMapping = createMethod.getAnnotation(PostMapping.class);
         assertThat(createMapping.value()).containsExactly("/orgs");
-        assertThat(createMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:org:create");
+        assertThat(createMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:org:create')");
         assertResultDataType(createMethod.getGenericReturnType(), OrgDetailResponse.class);
         assertThat(createMethod.getParameters()[0].getAnnotation(RequestBody.class)).isNotNull();
 
@@ -575,7 +575,7 @@ class SystemOrganizationServiceTest {
                 "update", Long.class, OrgUpdateRequest.class);
         PutMapping updateMapping = updateMethod.getAnnotation(PutMapping.class);
         assertThat(updateMapping.value()).containsExactly("/orgs/{id}");
-        assertThat(updateMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:org:update");
+        assertThat(updateMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:org:update')");
         assertResultDataType(updateMethod.getGenericReturnType(), OrgDetailResponse.class);
         assertThat(updateMethod.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
         assertThat(updateMethod.getParameters()[1].getAnnotation(RequestBody.class)).isNotNull();
@@ -583,7 +583,7 @@ class SystemOrganizationServiceTest {
         Method deleteMethod = OrganizationController.class.getMethod("delete", Long.class);
         DeleteMapping deleteMapping = deleteMethod.getAnnotation(DeleteMapping.class);
         assertThat(deleteMapping.value()).containsExactly("/orgs/{id}");
-        assertThat(deleteMethod.getAnnotation(RequirePermission.class).value()).isEqualTo("system:org:delete");
+        assertThat(deleteMethod.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:org:delete')");
         assertThat(deleteMethod.getGenericReturnType().getTypeName())
                 .isEqualTo("com.meridian.platform.core.result.Result<java.lang.Void>");
         assertThat(deleteMethod.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();

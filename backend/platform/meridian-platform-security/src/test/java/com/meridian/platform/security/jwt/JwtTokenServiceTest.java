@@ -9,6 +9,7 @@ import com.nimbusds.jwt.SignedJWT;
 import java.time.Duration;
 import java.time.Instant;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
@@ -34,13 +35,16 @@ class JwtTokenServiceTest {
         JwtProperties properties = properties();
         JwtTokenService service = new JwtTokenService(properties);
 
-        JwtTokenService.IssuedToken issued = service.issueAccessToken(1L, "admin");
+        JwtTokenService.IssuedToken issued = service.issueAccessToken(
+                1L, "admin", List.of("ROLE_SUPER_ADMIN", "PERMISSION_system:user:list"));
         Jwt parsed = service.parseAccessJwt(issued.value());
 
         assertThat(parsed.getSubject()).isEqualTo("1");
         assertThat(parsed.getClaimAsString("username")).isEqualTo("admin");
         assertThat(parsed.getClaimAsString("token_use")).isEqualTo("access");
         assertThat(parsed.getClaimAsString("iss")).isEqualTo(ISSUER);
+        assertThat(parsed.getClaimAsStringList("authorities"))
+                .containsExactly("ROLE_SUPER_ADMIN", "PERMISSION_system:user:list");
     }
 
     @Test
@@ -246,7 +250,8 @@ class JwtTokenServiceTest {
         }
         claims.notBefore(notBefore)
                 .claim("username", "admin")
-                .claim("token_use", tokenUse);
+                .claim("token_use", tokenUse)
+                .claim("authorities", List.of("ROLE_USER"));
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         return encoder.encode(JwtEncoderParameters.from(header, claims.build())).getTokenValue();
     }

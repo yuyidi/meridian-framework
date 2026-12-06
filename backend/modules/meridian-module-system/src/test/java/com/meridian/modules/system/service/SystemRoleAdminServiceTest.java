@@ -23,7 +23,7 @@ import tools.jackson.databind.exc.MismatchedInputException;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
@@ -438,11 +438,11 @@ class SystemRoleAdminServiceTest {
         Method delete = RoleController.class.getMethod("delete", Long.class);
 
         assertThat(create.getAnnotation(PostMapping.class).value()).containsExactly("/roles");
-        assertThat(create.getAnnotation(RequirePermission.class).value()).isEqualTo("system:role:create");
+        assertThat(create.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:role:create')");
         assertThat(update.getAnnotation(PutMapping.class).value()).containsExactly("/roles/{id}");
-        assertThat(update.getAnnotation(RequirePermission.class).value()).isEqualTo("system:role:update");
+        assertThat(update.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:role:update')");
         assertThat(delete.getAnnotation(DeleteMapping.class).value()).containsExactly("/roles/{id}");
-        assertThat(delete.getAnnotation(RequirePermission.class).value()).isEqualTo("system:role:delete");
+        assertThat(delete.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:role:delete')");
 
         ParameterizedType createResult = (ParameterizedType) create.getGenericReturnType();
         assertThat(createResult.getActualTypeArguments()).containsExactly(RoleDetailResponse.class);

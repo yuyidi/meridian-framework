@@ -15,7 +15,7 @@ import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.meridian.platform.security.user.CurrentPrincipal;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import jakarta.validation.constraints.Max;
@@ -800,16 +800,16 @@ class SystemDictItemServiceTest {
                 "page", String.class, DictItemPageRequest.class);
         assertThat(page.getAnnotation(GetMapping.class).value())
                 .containsExactly("/dicts/{typeId}/items");
-        assertThat(page.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("system:dict-item:list");
+        assertThat(page.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_system:dict-item:list')");
         assertThat(page.getAnnotation(OperationLog.class)).isNull();
 
         Method create = DictItemController.class.getMethod(
                 "create", String.class, DictItemCreateRequest.class);
         assertThat(create.getAnnotation(PostMapping.class).value())
                 .containsExactly("/dicts/{typeId}/items");
-        assertThat(create.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("system:dict-item:create");
+        assertThat(create.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_system:dict-item:create')");
         assertOperationLog(create, "创建字典项");
         assertPathParameter(create, 0);
         assertValidatedRequestBody(create);
@@ -818,8 +818,8 @@ class SystemDictItemServiceTest {
                 "update", String.class, String.class, DictItemUpdateRequest.class);
         assertThat(update.getAnnotation(PutMapping.class).value())
                 .containsExactly("/dicts/{typeId}/items/{itemId}");
-        assertThat(update.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("system:dict-item:update");
+        assertThat(update.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_system:dict-item:update')");
         assertOperationLog(update, "更新字典项");
         assertPathParameter(update, 0);
         assertPathParameter(update, 1);
@@ -829,8 +829,8 @@ class SystemDictItemServiceTest {
                 "delete", String.class, String.class);
         assertThat(delete.getAnnotation(DeleteMapping.class).value())
                 .containsExactly("/dicts/{typeId}/items/{itemId}");
-        assertThat(delete.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("system:dict-item:delete");
+        assertThat(delete.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_system:dict-item:delete')");
         assertOperationLog(delete, "删除字典项");
         assertPathParameter(delete, 0);
         assertPathParameter(delete, 1);

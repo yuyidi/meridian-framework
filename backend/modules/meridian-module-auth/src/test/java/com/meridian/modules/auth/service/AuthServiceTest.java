@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -44,6 +45,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -111,10 +113,13 @@ class AuthServiceTest {
         AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
         when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
-        when(jwtTokenService.issueAccessToken(1L, "admin"))
+        when(jwtTokenService.issueAccessToken(
+                eq(1L), eq("admin"), argThat((Collection<String> authorities) -> Set.copyOf(authorities)
+                                .equals(Set.of("ROLE_SUPER_ADMIN", "PERMISSION_profile:self:view")))))
                 .thenReturn(new JwtTokenService.IssuedToken("access-token", Instant.parse("2026-11-23T14:00:00Z")));
         when(jwtTokenService.accessTtlSeconds()).thenReturn(7200L);
         when(permissionProvider.loadRoleCodes(1L)).thenReturn(Set.of("SUPER_ADMIN"));
+        when(permissionProvider.loadPermissions(1L)).thenReturn(Set.of("profile:self:view"));
         when(refreshTokenService.issue(1L, "192.0.2.10", "agent"))
                 .thenReturn(new IssuedRefreshToken(10L, "opaque-refresh-token"));
         when(refreshCookieService.create("opaque-refresh-token", Duration.ofSeconds(604800)))
@@ -144,10 +149,13 @@ class AuthServiceTest {
         AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
         when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
-        when(jwtTokenService.issueAccessToken(1L, "admin"))
+        when(jwtTokenService.issueAccessToken(
+                eq(1L), eq("admin"), argThat((Collection<String> authorities) -> Set.copyOf(authorities)
+                                .equals(Set.of("ROLE_SUPER_ADMIN", "PERMISSION_profile:self:view")))))
                 .thenReturn(new JwtTokenService.IssuedToken("access-token", Instant.parse("2026-11-23T14:00:00Z")));
         when(jwtTokenService.accessTtlSeconds()).thenReturn(7200L);
         when(permissionProvider.loadRoleCodes(1L)).thenReturn(Set.of("SUPER_ADMIN"));
+        when(permissionProvider.loadPermissions(1L)).thenReturn(Set.of("profile:self:view"));
         when(refreshTokenService.issue(1L, "192.0.2.10", "agent"))
                 .thenReturn(new IssuedRefreshToken(10L, "opaque-refresh-token"));
         when(refreshCookieService.create("opaque-refresh-token", Duration.ofSeconds(604800)))
@@ -309,10 +317,13 @@ class AuthServiceTest {
         assertThat(throttle.isBlocked("admin", "192.0.2.10")).isFalse();
 
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
-        when(jwtTokenService.issueAccessToken(1L, "admin"))
+        when(jwtTokenService.issueAccessToken(
+                eq(1L), eq("admin"), argThat((Collection<String> authorities) -> Set.copyOf(authorities)
+                                .equals(Set.of("ROLE_SUPER_ADMIN", "PERMISSION_profile:self:view")))))
                 .thenReturn(new JwtTokenService.IssuedToken("access-token", Instant.parse("2026-11-23T14:00:00Z")));
         when(jwtTokenService.accessTtlSeconds()).thenReturn(7200L);
         when(permissionProvider.loadRoleCodes(1L)).thenReturn(Set.of("SUPER_ADMIN"));
+        when(permissionProvider.loadPermissions(1L)).thenReturn(Set.of("profile:self:view"));
         when(refreshTokenService.issue(1L, "192.0.2.10", "agent"))
                 .thenReturn(new IssuedRefreshToken(10L, "opaque-refresh-token"));
         when(refreshCookieService.create("opaque-refresh-token", Duration.ofSeconds(604800)))
@@ -402,10 +413,13 @@ class AuthServiceTest {
         AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
         when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
-        when(jwtTokenService.issueAccessToken(1L, "admin"))
+        when(jwtTokenService.issueAccessToken(
+                eq(1L), eq("admin"), argThat((Collection<String> authorities) -> Set.copyOf(authorities)
+                                .equals(Set.of("ROLE_SUPER_ADMIN", "PERMISSION_profile:self:view")))))
                 .thenReturn(new JwtTokenService.IssuedToken("access-token", Instant.parse("2026-11-23T14:00:00Z")));
         when(jwtTokenService.accessTtlSeconds()).thenReturn(7200L);
         when(permissionProvider.loadRoleCodes(1L)).thenReturn(Set.of("SUPER_ADMIN"));
+        when(permissionProvider.loadPermissions(1L)).thenReturn(Set.of("profile:self:view"));
         when(refreshTokenService.issue(1L, "192.0.2.10", "agent"))
                 .thenReturn(new IssuedRefreshToken(10L, "opaque-refresh-token"));
         when(refreshCookieService.create("opaque-refresh-token", Duration.ofSeconds(604800)))
@@ -496,10 +510,13 @@ class AuthServiceTest {
         AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
         when(refreshTokenService.rotate("old-refresh-token", "192.0.2.10", "agent"))
                 .thenReturn(new RotatedRefreshToken(10L, 20L, 1L, "new-refresh-token", user));
-        when(jwtTokenService.issueAccessToken(1L, "admin"))
+        when(jwtTokenService.issueAccessToken(
+                eq(1L), eq("admin"), argThat((Collection<String> authorities) -> Set.copyOf(authorities)
+                                .equals(Set.of("ROLE_SUPER_ADMIN", "PERMISSION_profile:self:view")))))
                 .thenReturn(new JwtTokenService.IssuedToken("new-access-token", Instant.parse("2026-11-23T14:00:00Z")));
         when(jwtTokenService.accessTtlSeconds()).thenReturn(7200L);
         when(permissionProvider.loadRoleCodes(1L)).thenReturn(Set.of("SUPER_ADMIN"));
+        when(permissionProvider.loadPermissions(1L)).thenReturn(Set.of("profile:self:view"));
         when(refreshCookieService.create("new-refresh-token", Duration.ofSeconds(604800)))
                 .thenReturn(refreshCookie("new-refresh-token", Duration.ofSeconds(604800)));
 
@@ -526,7 +543,7 @@ class AuthServiceTest {
         MockHttpServletRequest request = refreshRequest("old-refresh-token");
         when(refreshTokenService.rotate("old-refresh-token", "192.0.2.10", "agent"))
                 .thenReturn(new RotatedRefreshToken(10L, 20L, 1L, "new-refresh-token", user));
-        when(jwtTokenService.issueAccessToken(1L, "admin")).thenThrow(responseFailure);
+        when(jwtTokenService.issueAccessToken(eq(1L), eq("admin"), any())).thenThrow(responseFailure);
 
         assertThatThrownBy(() -> service.refresh(request, new MockHttpServletResponse()))
                 .isSameAs(responseFailure);

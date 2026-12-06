@@ -79,7 +79,7 @@ All require a valid access token:
 
 Menu and permission authorization semantics are documented in [authorization.md](authorization.md).
 
-The current user is resolved from the JWT subject. On every authenticated request, `ActiveUserFilter` reloads the user and reloads roles/permissions from the database; a disabled or deleted user receives `401`.
+The current user is resolved from the JWT subject and `authorities` claim. Meridian does not query the user table on every request; an access token remains authenticated until it expires. Business endpoints still apply their own current-state checks, such as profile lookup and authorization-aware reads.
 
 ## JWT claims
 
@@ -90,15 +90,18 @@ The current user is resolved from the JWT subject. On every authenticated reques
 | `jti` | random token id |
 | `iat` / `exp` | issue and expiry times |
 | `username` | username |
+| `authorities` | authorization snapshot with `ROLE_*` and `PERMISSION_*` authorities |
 | `token_use` | always `access`; refresh tokens are never accepted as access tokens |
 
-## Why permissions are not stored in JWT
+## Authorization snapshot in the JWT
 
-Embedding roles or permissions in the access token would let revoked privileges remain usable until token expiry. Meridian keeps the JWT minimal and loads authorization data from the database on every request. This makes role, permission, and disabled-user changes immediate.
+At login and refresh, the auth service loads role codes and permissions and writes them to the access token as `ROLE_*` and `PERMISSION_*` authorities. The bearer-token filter uses this snapshot for official Spring Security method checks. Role and permission changes therefore take effect when the user refreshes or the old access token expires.
+
+Access tokens signed by the current configuration must contain the `authorities` claim; legacy minimal tokens are rejected instead of receiving a default role.
 
 ## Disabled-user behavior
 
-Disabled users cannot log in, cannot refresh, and are rejected on every authenticated API call by the active-user filter, even with an unexpired access token.
+Disabled users cannot log in and cannot refresh. Their existing access token remains valid until it expires because access-token validation is stateless. Business reads and mutations may independently filter or reject disabled users from current database state.
 
 ## Production environment variables
 

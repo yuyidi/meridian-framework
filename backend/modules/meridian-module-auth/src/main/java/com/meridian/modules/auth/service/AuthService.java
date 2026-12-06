@@ -11,6 +11,7 @@ import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.security.config.JwtProperties;
 import com.meridian.platform.security.config.RefreshCookieProperties;
 import com.meridian.platform.security.jwt.JwtTokenService;
+import com.meridian.platform.security.permission.PermissionCodeValidator;
 import com.meridian.platform.security.permission.PermissionProvider;
 import com.meridian.platform.security.user.AuthUser;
 import com.meridian.platform.security.user.AuthUserLoader;
@@ -23,12 +24,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 @Service
 public class AuthService {
     public static final String REFRESH_HEADER = "X-Meridian-Refresh";
     public static final String REFRESH_CONFIRMATION = "1";
+    private static final Pattern ROLE_CODE_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]{1,63}$");
 
     private final AuthUserLoader userLoader;
     private final PasswordEncoder passwordEncoder;
@@ -97,14 +104,17 @@ public class AuthService {
                     throw userDisabled();
                 }
 
-                JwtTokenService.IssuedToken accessToken = jwtTokenService.issueAccessToken(user.id(), user.username());
+                AuthorizationSnapshot authorization = authorizationSnapshot(user.id());
+                JwtTokenService.IssuedToken accessToken = jwtTokenService.issueAccessToken(
+                        user.id(), user.username(), authorization.authorities()
+                );
                 IssuedRefreshToken refreshToken = refreshTokenService.issue(
                         user.id(), clientIp, userAgent(httpRequest)
                 );
                 LoginResponse response = new LoginResponse(
                         accessToken.value(),
                         jwtTokenService.accessTtlSeconds(),
-                        userSummary(user)
+                        userSummary(user, authorization.roleCodes())
                 );
                 return new TransactionResult<>(response, refreshToken);
             });
@@ -137,11 +147,14 @@ public class AuthService {
             if (!user.enabled()) {
                 throw userDisabled();
             }
-            JwtTokenService.IssuedToken accessToken = jwtTokenService.issueAccessToken(user.id(), user.username());
+            AuthorizationSnapshot authorization = authorizationSnapshot(user.id());
+            JwtTokenService.IssuedToken accessToken = jwtTokenService.issueAccessToken(
+                    user.id(), user.username(), authorization.authorities()
+            );
             RefreshResponse response = new RefreshResponse(
                     accessToken.value(),
                     jwtTokenService.accessTtlSeconds(),
-                    userSummary(user)
+                    userSummary(user, authorization.roleCodes())
             );
             return new TransactionResult<>(response, token);
         });
@@ -195,13 +208,40 @@ public class AuthService {
         loginLogWriter.recordFailure(username, reason, clientIpResolver.resolve(request), userAgent(request));
     }
 
-    private UserSummary userSummary(AuthUser user) {
+    private AuthorizationSnapshot authorizationSnapshot(Long userId) {
+        Set<String> roleCodes = Optional.ofNullable(permissionProvider.loadRoleCodes(userId))
+                .orElseGet(Set::of);
+        Set<String> permissions = Optional.ofNullable(permissionProvider.loadPermissions(userId))
+                .orElseGet(Set::of);
+        return new AuthorizationSnapshot(roleCodes, authorityNames(roleCodes, permissions));
+    }
+
+    private UserSummary userSummary(AuthUser user, Set<String> roleCodes) {
         return new UserSummary(
                 String.valueOf(user.id()),
                 user.username(),
                 user.nickname(),
-                permissionProvider.loadRoleCodes(user.id())
+                roleCodes
         );
+    }
+
+    private Collection<String> authorityNames(Set<String> roleCodes, Set<String> permissions) {
+        Set<String> authorities = new LinkedHashSet<>();
+        roleCodes.stream()
+                .filter(this::isValidRoleCode)
+                .map(roleCode -> "ROLE_" + roleCode)
+                .forEach(authorities::add);
+        permissions.stream()
+                .filter(PermissionCodeValidator::isValid)
+                .map(permission -> "PERMISSION_" + permission)
+                .forEach(authorities::add);
+        return List.copyOf(authorities);
+    }
+
+    private boolean isValidRoleCode(String roleCode) {
+        return roleCode != null
+                && !roleCode.startsWith("ROLE_")
+                && ROLE_CODE_PATTERN.matcher(roleCode).matches();
     }
 
     private String userAgent(HttpServletRequest request) {
@@ -213,6 +253,8 @@ public class AuthService {
     }
 
     private record TransactionResult<T, S>(T value, S sidecar) {}
+
+    private record AuthorizationSnapshot(Set<String> roleCodes, Collection<String> authorities) {}
 
     private BusinessException tooManyLoginAttempts() {
         return new BusinessException(

@@ -14,7 +14,7 @@ import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.meridian.platform.security.user.CurrentPrincipal;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.lang.reflect.Method;
@@ -363,8 +363,8 @@ class SystemOperationLogServiceTest {
                 .containsExactly("/api/system");
         Method page = OperationLogController.class.getMethod("page", OperationLogPageRequest.class);
         assertThat(page.getAnnotation(GetMapping.class).value()).containsExactly("/operation-logs");
-        assertThat(page.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("system:operation-log:list");
+        assertThat(page.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_system:operation-log:list')");
     }
 
     private OperationLogPageRequest request(String keyword) {

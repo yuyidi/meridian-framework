@@ -17,7 +17,7 @@ import com.meridian.modules.system.web.ConfigController;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.meridian.platform.security.user.CurrentPrincipal;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.lang.reflect.Method;
@@ -221,12 +221,12 @@ class SystemConfigServiceTest {
         Method list = ConfigController.class.getMethod("list");
         assertThat(list.getAnnotation(org.springframework.web.bind.annotation.GetMapping.class).value())
                 .containsExactly("/configs");
-        assertThat(list.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("system:config:list");
+        assertThat(list.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_system:config:list')");
         Method update = ConfigController.class.getMethod("update", ConfigUpdateRequest.class);
         assertThat(update.getAnnotation(PutMapping.class).value()).containsExactly("/configs");
-        assertThat(update.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("system:config:update");
+        assertThat(update.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_system:config:update')");
         assertThat(update.getParameters()[0].getAnnotation(jakarta.validation.Valid.class)).isNotNull();
         assertThat(update.getParameters()[0]
                 .getAnnotation(org.springframework.web.bind.annotation.RequestBody.class)).isNotNull();

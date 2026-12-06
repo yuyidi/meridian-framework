@@ -12,7 +12,7 @@ import com.meridian.modules.system.service.SystemRoleService;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import jakarta.validation.Valid;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -41,21 +41,21 @@ public class RoleController {
     }
 
     @GetMapping("/roles")
-    @RequirePermission("system:role:list")
+    @PreAuthorize("hasAuthority('PERMISSION_system:role:list')")
     public Result<List<RoleSummaryResponse>> listRoles() {
         return Result.success(roleService.listRoles());
     }
 
     @OperationLog(module = "角色管理", action = "创建角色")
     @PostMapping("/roles")
-    @RequirePermission("system:role:create")
+    @PreAuthorize("hasAuthority('PERMISSION_system:role:create')")
     public Result<RoleDetailResponse> create(@Valid @RequestBody RoleCreateRequest request) {
         return Result.success(roleAdminService.create(request));
     }
 
     @OperationLog(module = "角色管理", action = "更新角色")
     @PutMapping("/roles/{id}")
-    @RequirePermission("system:role:update")
+    @PreAuthorize("hasAuthority('PERMISSION_system:role:update')")
     public Result<RoleDetailResponse> update(
             @PathVariable Long id,
             @Valid @RequestBody RoleUpdateRequest request
@@ -65,21 +65,21 @@ public class RoleController {
 
     @OperationLog(module = "角色管理", action = "删除角色")
     @DeleteMapping("/roles/{id}")
-    @RequirePermission("system:role:delete")
+    @PreAuthorize("hasAuthority('PERMISSION_system:role:delete')")
     public Result<Void> delete(@PathVariable Long id) {
         roleAdminService.delete(id);
         return Result.success();
     }
 
     @GetMapping("/roles/{roleId}/menus")
-    @RequirePermission("system:role:assign-menu")
+    @PreAuthorize("hasAuthority('PERMISSION_system:role:assign-menu')")
     public Result<RoleMenuResponse> getRoleMenus(@PathVariable Long roleId) {
         return Result.success(roleService.getRoleMenus(roleId));
     }
 
     @OperationLog(module = "角色管理", action = "分配菜单")
     @PutMapping("/roles/{roleId}/menus")
-    @RequirePermission("system:role:assign-menu")
+    @PreAuthorize("hasAuthority('PERMISSION_system:role:assign-menu')")
     public Result<Void> assignRoleMenus(
             @PathVariable Long roleId,
             @Valid @RequestBody RoleMenuAssignRequest request

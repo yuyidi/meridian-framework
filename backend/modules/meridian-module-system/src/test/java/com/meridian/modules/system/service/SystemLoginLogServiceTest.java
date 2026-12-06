@@ -14,7 +14,7 @@ import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.meridian.platform.security.user.CurrentPrincipal;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import java.sql.Connection;
@@ -331,8 +331,8 @@ class SystemLoginLogServiceTest {
                 .containsExactly("/api/system");
         Method page = LoginLogController.class.getMethod("page", LoginLogPageRequest.class);
         assertThat(page.getAnnotation(GetMapping.class).value()).containsExactly("/login-logs");
-        assertThat(page.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("system:login-log:list");
+        assertThat(page.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_system:login-log:list')");
     }
 
     private void createLoginLogTable() throws SQLException {

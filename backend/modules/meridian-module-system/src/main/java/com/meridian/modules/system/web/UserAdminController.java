@@ -15,7 +15,7 @@ import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import jakarta.validation.Valid;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -39,33 +39,33 @@ public class UserAdminController {
     }
 
     @GetMapping("/users")
-    @RequirePermission("system:user:list")
+    @PreAuthorize("hasAuthority('PERMISSION_system:user:list')")
     public Result<PageResult<UserPageResponse>> pageUsers(UserPageRequest request) {
         return Result.success(userAdminService.pageUsers(request));
     }
 
     @GetMapping("/users/{userId}/roles")
-    @RequirePermission("system:user:assign-role")
+    @PreAuthorize("hasAuthority('PERMISSION_system:user:assign-role')")
     public Result<UserRolesResponse> getUserRoles(@PathVariable Long userId) {
         return Result.success(userAdminService.getUserRoles(userId));
     }
 
     @GetMapping("/users/{id}")
-    @RequirePermission("system:user:list")
+    @PreAuthorize("hasAuthority('PERMISSION_system:user:list')")
     public Result<UserDetailResponse> detail(@PathVariable Long id) {
         return Result.success(userAdminService.detail(id));
     }
 
     @OperationLog(module = "用户管理", action = "创建用户")
     @PostMapping("/users")
-    @RequirePermission("system:user:create")
+    @PreAuthorize("hasAuthority('PERMISSION_system:user:create')")
     public Result<UserDetailResponse> create(@Valid @RequestBody UserCreateRequest request) {
         return Result.success(userAdminService.create(request));
     }
 
     @OperationLog(module = "用户管理", action = "更新用户")
     @PutMapping("/users/{id}")
-    @RequirePermission("system:user:update")
+    @PreAuthorize("hasAuthority('PERMISSION_system:user:update')")
     public Result<UserDetailResponse> update(
             @PathVariable Long id,
             @Valid @RequestBody UserUpdateRequest request
@@ -75,7 +75,7 @@ public class UserAdminController {
 
     @OperationLog(module = "用户管理", action = "删除用户")
     @DeleteMapping("/users/{id}")
-    @RequirePermission("system:user:delete")
+    @PreAuthorize("hasAuthority('PERMISSION_system:user:delete')")
     public Result<Void> delete(@PathVariable Long id) {
         userAdminService.delete(id);
         return Result.success();
@@ -83,7 +83,7 @@ public class UserAdminController {
 
     @OperationLog(module = "用户管理", action = "修改状态")
     @PatchMapping("/users/{id}/status")
-    @RequirePermission("system:user:update")
+    @PreAuthorize("hasAuthority('PERMISSION_system:user:update')")
     public Result<Void> changeStatus(
             @PathVariable Long id,
             @Valid @RequestBody UserStatusRequest request
@@ -94,7 +94,7 @@ public class UserAdminController {
 
     @OperationLog(module = "用户管理", action = "重置密码")
     @PatchMapping("/users/{id}/password")
-    @RequirePermission("system:user:reset-password")
+    @PreAuthorize("hasAuthority('PERMISSION_system:user:reset-password')")
     public Result<Void> resetPassword(
             @PathVariable Long id,
             @Valid @RequestBody UserResetPasswordRequest request
@@ -105,7 +105,7 @@ public class UserAdminController {
 
     @OperationLog(module = "用户管理", action = "分配角色")
     @PutMapping("/users/{userId}/roles")
-    @RequirePermission("system:user:assign-role")
+    @PreAuthorize("hasAuthority('PERMISSION_system:user:assign-role')")
     public Result<Void> assignUserRoles(
             @PathVariable Long userId,
             @Valid @RequestBody UserRoleAssignRequest request

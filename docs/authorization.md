@@ -43,7 +43,7 @@ For a user who currently has this role:
 
 - Menus come from every active, visible navigation row, regardless of `sys_role_menu`.
 - Permissions come from every active permission declaration in `sys_menu`, regardless of `sys_role_menu`.
-- Backend `@RequirePermission` checks accept the `ROLE_SUPER_ADMIN` authority without requiring an individual `PERMISSION_*` authority.
+- Login and refresh load every active permission declaration into the token, so official `@PreAuthorize` checks use the matching `PERMISSION_*` authority.
 - The frontend treats the role code as sufficient for every route and button permission check.
 
 The role is protected in two additional ways:
@@ -58,13 +58,13 @@ These rules avoid accidentally removing or fragmenting the built-in administrato
 
 A normal user's authorization data is resolved from the database:
 
-1. The user signs in and receives a minimal access token. The token identifies the user but does not contain roles or permissions.
+1. The user signs in and receives an access token containing the current `ROLE_*` and `PERMISSION_*` authorities.
 2. The frontend loads `GET /api/me/profile`, `GET /api/me/menus`, and `GET /api/me/permissions`.
 3. The profile roles, menu tree, and permission codes are stored in the authorization store.
 4. The frontend registers authorized dynamic routes and renders only authorized navigation and actions.
-5. Every API call is checked again by the backend from current database state.
+5. Spring Security method authorization checks the authority snapshot on every protected API call.
 
-Because the access token is minimal and `ActiveUserFilter` reloads the active user plus role and permission authorities on every authenticated request, role changes, permission changes, and account disabling take effect immediately. Access tokens do not need to embed revocation lists for these authorization changes.
+Role and permission assignments made after login do not mutate an issued token. They become effective after refresh or access-token expiry. This is the agreed stateless bearer-token tradeoff.
 
 ## Permission naming format
 
@@ -140,14 +140,15 @@ Like route checks, button behavior is UX policy. The backend must independently 
 
 All Meridian API requests require authentication unless they are explicitly public, such as login, refresh, logout, health, or API documentation endpoints.
 
-Protected system operations are annotated with `@RequirePermission("...")`. The authorization aspect:
+Protected system operations use Spring Security's official method security:
 
-1. Requires an authenticated Meridian token.
-2. Validates the configured permission code.
-3. Accepts `ROLE_SUPER_ADMIN` or the exact `PERMISSION_<code>` authority.
-4. Otherwise rejects the operation with the unified API error contract and HTTP `403`.
+```java
+@PreAuthorize("hasAuthority('PERMISSION_system:user:list')")
+```
 
-Unauthenticated API requests return HTTP `401`. Disabled or deleted users are also treated as unauthenticated because `ActiveUserFilter` reloads their current database status. The backend is the authoritative boundary; hiding a menu or button does not protect an API.
+`@EnableMethodSecurity` activates the interceptor. It requires an authenticated Meridian token, checks the exact authority, and throws `AccessDeniedException` when denied. `SecurityAuthorizationExceptionHandler` converts that exception to the unified `AUTH_1003` response with HTTP `403`.
+
+Unauthenticated API requests return HTTP `401`. A disabled user's unexpired access token remains authenticated, but cannot refresh and may be filtered by business queries. The backend is the authoritative boundary; hiding a menu or button does not protect an API.
 
 Supported system-management requests additionally pass a row-level data-scope check after authorization. Out-of-scope targets return `COMMON_0404` with HTTP `404`; see [data-permissions.md](data-permissions.md).
 
@@ -223,8 +224,8 @@ Rules:
 
 Authorization queries ignore disabled and soft-deleted records:
 
-- Disabled users cannot log in, refresh, or use an otherwise valid access token; authenticated requests return `401`.
-- Deleted users receive the same active-user rejection.
+- Disabled users cannot log in or refresh; their existing access token remains valid until it expires.
+- Deleted users cannot log in or refresh; their existing access token also remains valid until it expires.
 - Disabled or deleted roles do not contribute menus, permissions, or role codes.
 - Disabled or deleted roles also do not contribute a data-permission scope.
 - Disabled, deleted, or hidden menus do not appear in navigation.

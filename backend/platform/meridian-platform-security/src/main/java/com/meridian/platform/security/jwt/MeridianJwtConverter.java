@@ -2,12 +2,15 @@ package com.meridian.platform.security.jwt;
 
 import com.meridian.platform.security.user.CurrentPrincipal;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 
-/** Creates the minimal Meridian principal from a decoded access-token JWT. */
+/** Creates the Meridian principal and authority snapshot from a decoded access-token JWT. */
 public class MeridianJwtConverter implements Converter<Jwt, MeridianAuthenticationToken> {
     @Override
     public MeridianAuthenticationToken convert(Jwt jwt) {
@@ -24,9 +27,24 @@ public class MeridianJwtConverter implements Converter<Jwt, MeridianAuthenticati
 
         MeridianAuthenticationToken token = new MeridianAuthenticationToken(
                 new CurrentPrincipal(userId, username),
-                List.of(new SimpleGrantedAuthority("ROLE_USER"))
+                authorities(jwt)
         );
         token.setDetails(jwt);
         return token;
+    }
+
+    private Collection<? extends GrantedAuthority> authorities(Jwt jwt) {
+        Object claim = jwt.getClaim("authorities");
+        if (!(claim instanceof Collection<?> values)) {
+            throw new IllegalArgumentException("JWT authorities claim is required");
+        }
+        List<GrantedAuthority> authorities = new ArrayList<>();
+        for (Object value : values) {
+            if (!(value instanceof String authority) || authority.isBlank()) {
+                throw new IllegalArgumentException("JWT authorities claim must contain strings");
+            }
+            authorities.add(new SimpleGrantedAuthority(authority));
+        }
+        return List.copyOf(authorities);
     }
 }

@@ -16,7 +16,7 @@ import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.PageResult;
 import com.meridian.platform.core.result.Result;
-import com.meridian.platform.security.permission.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.meridian.platform.security.user.CurrentPrincipal;
 import com.meridian.platform.security.user.MeridianAuthenticationToken;
 import jakarta.validation.constraints.Max;
@@ -245,8 +245,8 @@ class SystemDictTypeServiceTest {
         Method options = DictTypeController.class.getMethod("options", String.class);
         assertThat(options.getAnnotation(GetMapping.class).value())
                 .containsExactly("/dicts/by-code/{code}/items");
-        assertThat(options.getAnnotation(RequirePermission.class).value())
-                .isEqualTo("system:dict:list");
+        assertThat(options.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_system:dict:list')");
         assertThat(options.getAnnotation(OperationLog.class)).isNull();
         assertThat(options.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
     }
@@ -653,26 +653,26 @@ class SystemDictTypeServiceTest {
 
         Method page = DictTypeController.class.getMethod("page", DictTypePageRequest.class);
         assertThat(page.getAnnotation(GetMapping.class).value()).containsExactly("/dicts");
-        assertThat(page.getAnnotation(RequirePermission.class).value()).isEqualTo("system:dict:list");
+        assertThat(page.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:dict:list')");
         assertThat(page.getAnnotation(OperationLog.class)).isNull();
 
         Method create = DictTypeController.class.getMethod("create", DictTypeCreateRequest.class);
         assertThat(create.getAnnotation(PostMapping.class).value()).containsExactly("/dicts");
-        assertThat(create.getAnnotation(RequirePermission.class).value()).isEqualTo("system:dict:create");
+        assertThat(create.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:dict:create')");
         assertOperationLog(create, "创建字典");
         assertValidatedRequestBody(create);
 
         Method update = DictTypeController.class.getMethod(
                 "update", String.class, DictTypeUpdateRequest.class);
         assertThat(update.getAnnotation(PutMapping.class).value()).containsExactly("/dicts/{id}");
-        assertThat(update.getAnnotation(RequirePermission.class).value()).isEqualTo("system:dict:update");
+        assertThat(update.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:dict:update')");
         assertOperationLog(update, "更新字典");
         assertThat(update.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
         assertValidatedRequestBody(update);
 
         Method delete = DictTypeController.class.getMethod("delete", String.class);
         assertThat(delete.getAnnotation(DeleteMapping.class).value()).containsExactly("/dicts/{id}");
-        assertThat(delete.getAnnotation(RequirePermission.class).value()).isEqualTo("system:dict:delete");
+        assertThat(delete.getAnnotation(PreAuthorize.class).value()).isEqualTo("hasAuthority('PERMISSION_system:dict:delete')");
         assertOperationLog(delete, "删除字典");
         assertThat(delete.getParameters()[0].getAnnotation(PathVariable.class)).isNotNull();
     }
