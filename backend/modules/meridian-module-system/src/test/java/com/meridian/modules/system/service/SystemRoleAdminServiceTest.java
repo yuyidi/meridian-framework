@@ -173,8 +173,33 @@ class SystemRoleAdminServiceTest {
                 new RoleUpdateRequest("Manager", "Operations", 1, null)
         );
 
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<UpdateWrapper<SysRoleEntity>> wrapperCaptor =
+                ArgumentCaptor.forClass((Class) UpdateWrapper.class);
+        verify(roleMapper).update(isNull(), wrapperCaptor.capture());
+        UpdateWrapper<SysRoleEntity> wrapper = wrapperCaptor.getValue();
+        assertThat(wrapper.getSqlSet()).contains("data_scope=#{ew.paramNameValuePairs.");
+        assertThat(wrapper.getParamNameValuePairs()).containsValue(3);
         assertThat(existing.getDataScope()).isEqualTo(3);
         assertThat(response.dataScope()).isEqualTo(DataScope.ORG_ONLY);
+    }
+
+    @Test
+    void updateWithOmittedDataScopeRejectsInvalidStoredDataScopeWithoutUpdating() {
+        SysRoleEntity existing = role(ROLE_ID, "Manager", "MANAGER", 1);
+        existing.setDataScope(99);
+        when(roleMapper.selectById(ROLE_ID)).thenReturn(existing);
+
+        assertThatThrownBy(() -> service.update(
+                ROLE_ID,
+                new RoleUpdateRequest("Manager", "Operations", 1, null)
+        )).isInstanceOfSatisfying(BusinessException.class, exception -> {
+            assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
+            assertThat(exception.getMessage()).isEqualTo("Unknown data scope code: 99");
+        });
+
+        assertThat(existing.getDataScope()).isEqualTo(99);
+        verify(roleMapper, never()).update(any(), any());
     }
 
     @Test
