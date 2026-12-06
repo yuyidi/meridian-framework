@@ -27,12 +27,16 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mockito.Mockito;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -133,17 +137,32 @@ class SystemOperationLogServiceTest {
                 .containsExactly("52", "51", "50");
     }
 
-    @Test
-    void orgAndChildrenScopeTreatsPathWildcardsAsLiterals() {
-        seedScopedOperationFixture("/r|%t_/", "/r|xtx/");
-        whenResolverReturns(DataScope.ORG_AND_CHILDREN, "/r|%t_/");
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("escapeBoundaryCases")
+    void orgAndChildrenScopeTreatsEachPathWildcardAsLiteral(
+            String escapedCharacter,
+            String rootPath,
+            String descendantPath,
+            String siblingPath
+    ) {
+        seedScopedOperationFixture(rootPath, descendantPath, siblingPath);
+        whenResolverReturns(DataScope.ORG_AND_CHILDREN, rootPath);
 
         PageResult<OperationLogResponse> result = service.pageOperationLogs(pageRequest());
 
-        assertThat(result.getTotal()).isEqualTo(3);
+        assertThat(result.getTotal()).as("%s must be literal", escapedCharacter).isEqualTo(3);
         assertThat(result.getRecords())
+                .as("%s must be literal", escapedCharacter)
                 .extracting(OperationLogResponse::id)
                 .containsExactly("52", "51", "50");
+    }
+
+    private static Stream<Arguments> escapeBoundaryCases() {
+        return Stream.of(
+                Arguments.of("%", "/r%t", "/r%t/3", "/rxt"),
+                Arguments.of("_", "/r_t", "/r_t/3", "/rxt"),
+                Arguments.of("|", "/r|", "/r|3", "/r%")
+        );
     }
 
     @Test
@@ -375,12 +394,16 @@ class SystemOperationLogServiceTest {
     }
 
     private void seedScopedOperationFixture() {
-        seedScopedOperationFixture(ROOT_ORG_PATH, "/root-other/");
+        seedScopedOperationFixture(ROOT_ORG_PATH, ROOT_ORG_PATH + CHILD_ORG_ID + "/", "/root-other/");
     }
 
-    private void seedScopedOperationFixture(String rootOrgPath, String siblingOrgPath) {
+    private void seedScopedOperationFixture(
+            String rootOrgPath,
+            String childOrgPath,
+            String siblingOrgPath
+    ) {
         insertOrg(ROOT_ORG_ID, rootOrgPath);
-        insertOrg(CHILD_ORG_ID, rootOrgPath + CHILD_ORG_ID + "/");
+        insertOrg(CHILD_ORG_ID, childOrgPath);
         insertOrg(12L, siblingOrgPath);
         insertUser(CURRENT_USER_ID, ROOT_ORG_ID);
         insertUser(51L, ROOT_ORG_ID);

@@ -11,10 +11,14 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mybatis.spring.SqlSessionTemplate;
 
 class SysOrgMapperH2IntegrationTest {
@@ -34,15 +38,30 @@ class SysOrgMapperH2IntegrationTest {
         assertThat(organizationIds(fixture, DataScope.SELF)).containsExactly(2L);
     }
 
-    @Test
-    void organizationScopeTreatsPathWildcardsAsLiterals() throws Exception {
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("escapeBoundaryCases")
+    void organizationScopeTreatsEachPathWildcardAsLiteral(
+            String escapedCharacter,
+            String rootPath,
+            String descendantPath,
+            String siblingPath
+    ) throws Exception {
         MapperFixture fixture = createFixture();
-        insertOrg(fixture, 2L, null, "/r|%t_/", 1, 0);
-        insertOrg(fixture, 3L, 2L, "/r|%t_/3/", 2, 0);
-        insertOrg(fixture, 9L, null, "/r|xtx/", 3, 0);
+        insertOrg(fixture, 2L, null, rootPath, 1, 0);
+        insertOrg(fixture, 3L, 2L, descendantPath, 2, 0);
+        insertOrg(fixture, 9L, null, siblingPath, 3, 0);
 
-        assertThat(organizationIds(fixture, DataScope.ORG_AND_CHILDREN, "/r|%t_/"))
+        assertThat(organizationIds(fixture, DataScope.ORG_AND_CHILDREN, rootPath))
+                .as("%s must be literal", escapedCharacter)
                 .containsExactly(2L, 3L);
+    }
+
+    private static Stream<Arguments> escapeBoundaryCases() {
+        return Stream.of(
+                Arguments.of("%", "/r%t", "/r%t/3", "/rxt"),
+                Arguments.of("_", "/r_t", "/r_t/3", "/rxt"),
+                Arguments.of("|", "/r|", "/r|3", "/r%")
+        );
     }
 
     private List<Long> organizationIds(MapperFixture fixture, DataScope scope) {

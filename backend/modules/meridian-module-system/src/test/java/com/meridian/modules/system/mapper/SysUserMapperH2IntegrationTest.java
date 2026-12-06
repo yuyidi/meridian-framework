@@ -12,10 +12,14 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mybatis.spring.SqlSessionTemplate;
 
 class SysUserMapperH2IntegrationTest {
@@ -81,18 +85,33 @@ class SysUserMapperH2IntegrationTest {
                 .toList();
     }
 
-    @Test
-    void administrationUserScopeTreatsPathWildcardsAsLiterals() throws Exception {
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("escapeBoundaryCases")
+    void administrationUserScopeTreatsEachPathWildcardAsLiteral(
+            String escapedCharacter,
+            String rootPath,
+            String descendantPath,
+            String siblingPath
+    ) throws Exception {
         MapperFixture fixture = createFixture();
-        insertOrg(fixture, 7L, null, "/r|%t_/");
-        insertOrg(fixture, 8L, 7L, "/r|%t_/child");
-        insertOrg(fixture, 9L, null, "/r|xtx/");
+        insertOrg(fixture, 7L, null, rootPath);
+        insertOrg(fixture, 8L, 7L, descendantPath);
+        insertOrg(fixture, 9L, null, siblingPath);
         insertUser(fixture, 50L, "literal-current", 1, 0, 7L);
         insertUser(fixture, 60L, "literal-child", 1, 0, 8L);
         insertUser(fixture, 61L, "wildcard-sibling", 1, 0, 9L);
 
-        assertThat(administrationUserIds(fixture, DataScope.ORG_AND_CHILDREN, "/r|%t_/"))
+        assertThat(administrationUserIds(fixture, DataScope.ORG_AND_CHILDREN, rootPath))
+                .as("%s must be literal", escapedCharacter)
                 .containsExactly(60L, 50L);
+    }
+
+    private static Stream<Arguments> escapeBoundaryCases() {
+        return Stream.of(
+                Arguments.of("%", "/r%t", "/r%t/3", "/rxt"),
+                Arguments.of("_", "/r_t", "/r_t/3", "/rxt"),
+                Arguments.of("|", "/r|", "/r|3", "/r%")
+        );
     }
 
     @Test

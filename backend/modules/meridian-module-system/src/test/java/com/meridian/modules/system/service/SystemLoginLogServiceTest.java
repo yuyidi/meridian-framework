@@ -27,6 +27,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.h2.jdbcx.JdbcDataSource;
@@ -34,6 +35,9 @@ import org.mybatis.spring.SqlSessionTemplate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -164,17 +168,32 @@ class SystemLoginLogServiceTest {
                 .containsExactly("52", "51", "50");
     }
 
-    @Test
-    void orgAndChildrenScopeTreatsPathWildcardsAsLiterals() {
-        seedScopedLoginFixture("/r|%t_/", "/r|xtx/");
-        whenResolverReturns(DataScope.ORG_AND_CHILDREN, "/r|%t_/");
+    @ParameterizedTest(name = "[{index}] {0}")
+    @MethodSource("escapeBoundaryCases")
+    void orgAndChildrenScopeTreatsEachPathWildcardAsLiteral(
+            String escapedCharacter,
+            String rootPath,
+            String descendantPath,
+            String siblingPath
+    ) {
+        seedScopedLoginFixture(rootPath, descendantPath, siblingPath);
+        whenResolverReturns(DataScope.ORG_AND_CHILDREN, rootPath);
 
         PageResult<LoginLogResponse> result = service.pageLoginLogs(pageRequest());
 
-        assertThat(result.getTotal()).isEqualTo(3);
+        assertThat(result.getTotal()).as("%s must be literal", escapedCharacter).isEqualTo(3);
         assertThat(result.getRecords())
+                .as("%s must be literal", escapedCharacter)
                 .extracting(LoginLogResponse::id)
                 .containsExactly("52", "51", "50");
+    }
+
+    private static Stream<Arguments> escapeBoundaryCases() {
+        return Stream.of(
+                Arguments.of("%", "/r%t", "/r%t/3", "/rxt"),
+                Arguments.of("_", "/r_t", "/r_t/3", "/rxt"),
+                Arguments.of("|", "/r|", "/r|3", "/r%")
+        );
     }
 
     @Test
@@ -349,12 +368,16 @@ class SystemLoginLogServiceTest {
     }
 
     private void seedScopedLoginFixture() {
-        seedScopedLoginFixture(ROOT_ORG_PATH, "/outside/");
+        seedScopedLoginFixture(ROOT_ORG_PATH, ROOT_ORG_PATH + CHILD_ORG_ID + "/", "/outside/");
     }
 
-    private void seedScopedLoginFixture(String rootOrgPath, String siblingOrgPath) {
+    private void seedScopedLoginFixture(
+            String rootOrgPath,
+            String childOrgPath,
+            String siblingOrgPath
+    ) {
         insertOrg(ROOT_ORG_ID, rootOrgPath);
-        insertOrg(CHILD_ORG_ID, rootOrgPath + CHILD_ORG_ID + "/");
+        insertOrg(CHILD_ORG_ID, childOrgPath);
         insertOrg(12L, siblingOrgPath);
         insertUser(CURRENT_USER_ID, ROOT_ORG_ID);
         insertUser(51L, ROOT_ORG_ID);
