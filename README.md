@@ -123,4 +123,4 @@ pnpm test:e2e
 
 ## CI
 
-GitHub Actions 使用 Java 17、Node 22 和 pnpm 9.9.0，执行后端 Maven verification、前端 Vitest、TypeScript typecheck、production build、Docker Compose 校验，以及后端/前端镜像构建。当前工作流是 CI；仓库还没有完整的 CD/release 流水线。
+GitHub Actions 使用 Java 17、Node 22 和 pnpm 9.9.0，执行后端 Maven verification、前端 ESLint lint、Vitest、TypeScript typecheck、production build、Docker Compose 校验，以及后端/前端镜像构建。当前工作流是 CI；仓库还没有完整的 CD/release 流水线。

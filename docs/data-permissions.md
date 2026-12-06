@@ -237,7 +237,7 @@ Backend tests cover:
 - Role create/update `dataScope` storage, defaults, and validation.
 - MySQL/Flyway migration and built-in role seeds.
 - End-to-end API result codes, including exact `COMMON_0404` / `Data not found` / HTTP `404` behavior.
-- A real HTTP request for an organization-based scope with no current organization, including exact `COMMON_0002` / `Current user has no organization` / HTTP `400` behavior.
+- A real login flow plus a MockMvc request through the Spring MVC layer against MySQL Testcontainers/Flyway for an organization-based scope with no current organization, including exact `COMMON_0002` / `Current user has no organization` / HTTP `400` behavior.
 
 Primary backend test classes are `DataScopeResolverTest`, the system service tests for users/organizations/logs/roles, `DataPermissionsIntegrationTests`, and `RbacAuthorizationIntegrationTests`.
 
