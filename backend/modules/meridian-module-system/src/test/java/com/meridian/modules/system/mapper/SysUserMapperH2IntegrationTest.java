@@ -60,17 +60,39 @@ class SysUserMapperH2IntegrationTest {
     }
 
     private List<Long> administrationUserIds(MapperFixture fixture, DataScope scope) {
+        return administrationUserIds(fixture, scope, "/root");
+    }
+
+    private List<Long> administrationUserIds(
+            MapperFixture fixture,
+            DataScope scope,
+            String organizationPath
+    ) {
         return fixture.userMapper()
                 .selectAdministrationUsers(
                         new Page<>(1L, 20L),
                         null,
                         null,
-                        new DataScopeContext(50L, 7L, "/root", scope)
+                        new DataScopeContext(50L, 7L, organizationPath, scope)
                 )
                 .getRecords()
                 .stream()
                 .map(SysUserEntity::getId)
                 .toList();
+    }
+
+    @Test
+    void administrationUserScopeTreatsPathWildcardsAsLiterals() throws Exception {
+        MapperFixture fixture = createFixture();
+        insertOrg(fixture, 7L, null, "/r|%t_/");
+        insertOrg(fixture, 8L, 7L, "/r|%t_/child");
+        insertOrg(fixture, 9L, null, "/r|xtx/");
+        insertUser(fixture, 50L, "literal-current", 1, 0, 7L);
+        insertUser(fixture, 60L, "literal-child", 1, 0, 8L);
+        insertUser(fixture, 61L, "wildcard-sibling", 1, 0, 9L);
+
+        assertThat(administrationUserIds(fixture, DataScope.ORG_AND_CHILDREN, "/r|%t_/"))
+                .containsExactly(60L, 50L);
     }
 
     @Test

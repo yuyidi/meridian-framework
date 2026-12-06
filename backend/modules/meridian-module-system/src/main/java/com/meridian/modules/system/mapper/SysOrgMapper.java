@@ -35,7 +35,10 @@ public interface SysOrgMapper extends BaseMapper<SysOrgEntity> {
             FROM sys_org o
             WHERE o.deleted = 0
             <if test="scope.scope.name() == 'ORG_AND_CHILDREN'">
-              AND o.path LIKE CONCAT(#{scope.orgPath}, '%')
+              AND o.path LIKE CONCAT(
+                REPLACE(REPLACE(REPLACE(#{scope.orgPath}, '|', '||'), '%', '|%'), '_', '|_'),
+                '%'
+              ) ESCAPE '|'
             </if>
             <if test="scope.scope.name() == 'ORG_ONLY'">
               AND o.id = #{scope.orgId}

@@ -165,6 +165,19 @@ class SystemLoginLogServiceTest {
     }
 
     @Test
+    void orgAndChildrenScopeTreatsPathWildcardsAsLiterals() {
+        seedScopedLoginFixture("/r|%t_/", "/r|xtx/");
+        whenResolverReturns(DataScope.ORG_AND_CHILDREN, "/r|%t_/");
+
+        PageResult<LoginLogResponse> result = service.pageLoginLogs(pageRequest());
+
+        assertThat(result.getTotal()).isEqualTo(3);
+        assertThat(result.getRecords())
+                .extracting(LoginLogResponse::id)
+                .containsExactly("52", "51", "50");
+    }
+
+    @Test
     void unknownUserRowsAreVisibleOnlyToAllScope() {
         seedScopedLoginFixture();
 
@@ -336,9 +349,13 @@ class SystemLoginLogServiceTest {
     }
 
     private void seedScopedLoginFixture() {
-        insertOrg(ROOT_ORG_ID, ROOT_ORG_PATH);
-        insertOrg(CHILD_ORG_ID, ROOT_ORG_PATH + CHILD_ORG_ID + "/");
-        insertOrg(12L, "/outside/");
+        seedScopedLoginFixture(ROOT_ORG_PATH, "/outside/");
+    }
+
+    private void seedScopedLoginFixture(String rootOrgPath, String siblingOrgPath) {
+        insertOrg(ROOT_ORG_ID, rootOrgPath);
+        insertOrg(CHILD_ORG_ID, rootOrgPath + CHILD_ORG_ID + "/");
+        insertOrg(12L, siblingOrgPath);
         insertUser(CURRENT_USER_ID, ROOT_ORG_ID);
         insertUser(51L, ROOT_ORG_ID);
         insertUser(52L, CHILD_ORG_ID);
@@ -427,11 +444,15 @@ class SystemLoginLogServiceTest {
     }
 
     private void whenResolverReturns(DataScope scope) {
+        whenResolverReturns(scope, ROOT_ORG_PATH);
+    }
+
+    private void whenResolverReturns(DataScope scope, String rootOrgPath) {
         Mockito.when(dataScopeResolver.resolve(CURRENT_USER_ID))
                 .thenReturn(new DataScopeContext(
                         CURRENT_USER_ID,
                         ROOT_ORG_ID,
-                        ROOT_ORG_PATH,
+                        rootOrgPath,
                         scope
                 ));
     }

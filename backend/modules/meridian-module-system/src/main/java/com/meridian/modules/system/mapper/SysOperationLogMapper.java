@@ -41,7 +41,10 @@ public interface SysOperationLogMapper extends BaseMapper<SysOperationLogEntity>
                 AND ol.user_id IS NOT NULL
               </if>
               <if test="scope.scope.name() == 'ORG_AND_CHILDREN'">
-                AND o.path LIKE CONCAT(#{scope.orgPath}, '%')
+                AND o.path LIKE CONCAT(
+                  REPLACE(REPLACE(REPLACE(#{scope.orgPath}, '|', '||'), '%', '|%'), '_', '|_'),
+                  '%'
+                ) ESCAPE '|'
               </if>
               <if test="scope.scope.name() == 'ORG_ONLY'">
                 AND u.org_id = #{scope.orgId}
@@ -98,7 +101,10 @@ public interface SysOperationLogMapper extends BaseMapper<SysOperationLogEntity>
                 AND ol.user_id IS NOT NULL
               </if>
               <if test="scope.scope.name() == 'ORG_AND_CHILDREN'">
-                AND o.path LIKE CONCAT(#{scope.orgPath}, '%')
+                AND o.path LIKE CONCAT(
+                  REPLACE(REPLACE(REPLACE(#{scope.orgPath}, '|', '||'), '%', '|%'), '_', '|_'),
+                  '%'
+                ) ESCAPE '|'
               </if>
               <if test="scope.scope.name() == 'ORG_ONLY'">
                 AND u.org_id = #{scope.orgId}

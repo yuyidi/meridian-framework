@@ -50,7 +50,10 @@ public interface SysUserMapper extends BaseMapper<SysUserEntity> {
                 OR u.phone LIKE CONCAT('%', #{keyword}, '%'))
             </if>
             <if test="scope.scope.name() == 'ORG_AND_CHILDREN'">
-              AND o.path LIKE CONCAT(#{scope.orgPath}, '%')
+              AND o.path LIKE CONCAT(
+                REPLACE(REPLACE(REPLACE(#{scope.orgPath}, '|', '||'), '%', '|%'), '_', '|_'),
+                '%'
+              ) ESCAPE '|'
             </if>
             <if test="scope.scope.name() == 'ORG_ONLY'">
               AND u.org_id = #{scope.orgId}

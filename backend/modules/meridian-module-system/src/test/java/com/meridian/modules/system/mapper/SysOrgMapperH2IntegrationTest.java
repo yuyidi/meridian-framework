@@ -34,9 +34,24 @@ class SysOrgMapperH2IntegrationTest {
         assertThat(organizationIds(fixture, DataScope.SELF)).containsExactly(2L);
     }
 
+    @Test
+    void organizationScopeTreatsPathWildcardsAsLiterals() throws Exception {
+        MapperFixture fixture = createFixture();
+        insertOrg(fixture, 2L, null, "/r|%t_/", 1, 0);
+        insertOrg(fixture, 3L, 2L, "/r|%t_/3/", 2, 0);
+        insertOrg(fixture, 9L, null, "/r|xtx/", 3, 0);
+
+        assertThat(organizationIds(fixture, DataScope.ORG_AND_CHILDREN, "/r|%t_/"))
+                .containsExactly(2L, 3L);
+    }
+
     private List<Long> organizationIds(MapperFixture fixture, DataScope scope) {
+        return organizationIds(fixture, scope, "/root/");
+    }
+
+    private List<Long> organizationIds(MapperFixture fixture, DataScope scope, String organizationPath) {
         return fixture.orgMapper()
-                .selectAllInScope(new DataScopeContext(50L, 2L, "/root/", scope))
+                .selectAllInScope(new DataScopeContext(50L, 2L, organizationPath, scope))
                 .stream()
                 .map(SysOrgEntity::getId)
                 .toList();
