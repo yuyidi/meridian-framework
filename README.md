@@ -51,6 +51,10 @@ pnpm dev
 - 后端健康检查：http://localhost:8080/actuator/health
 - API 文档：http://localhost:8080/swagger-ui.html
 
+## Architecture overview
+
+See [docs/architecture-overview.md](docs/architecture-overview.md) for the repository layout, backend Maven modules, platform and business-module responsibilities, database model, frontend structure, security flow, data-permission flow, testing, and CI/CD boundaries.
+
 ## Authentication
 
 See [docs/authentication.md](docs/authentication.md).
