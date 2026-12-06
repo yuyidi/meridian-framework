@@ -85,7 +85,9 @@ public class SystemRoleAdminService {
         role.setName(request.name());
         role.setDescription(request.description());
         role.setStatus(request.status());
-        DataScope dataScope = resolveDataScope(request.dataScope());
+        DataScope dataScope = request.dataScope() == null
+                ? toDataScope(role.getDataScope())
+                : resolveDataScope(request.dataScope());
         role.setDataScope(dataScope.getCode());
         UpdateWrapper<SysRoleEntity> changes = new UpdateWrapper<SysRoleEntity>()
                 .eq("id", id)

@@ -44,7 +44,13 @@ Role management APIs expose the field as `dataScope`:
 }
 ```
 
-Role create and update requests accept exactly `ALL`, `ORG_AND_CHILDREN`, `ORG_ONLY`, or `SELF`. An omitted value defaults to `SELF`; an unknown value is rejected as a validation error. Role responses include `dataScope`.
+Role create and update requests accept exactly `ALL`, `ORG_AND_CHILDREN`, `ORG_ONLY`, or `SELF`; an unknown value is rejected as a validation error. Role responses include `dataScope`.
+
+The two requests have different omitted-value semantics:
+
+- On create, an omitted `dataScope` defaults to `SELF`.
+- On update, an omitted `dataScope` preserves the role's persisted `dataScope`.
+- On update, an explicit `dataScope` replaces the persisted value.
 
 The role APIs remain RBAC-protected and are not themselves row-filtered by data permissions:
 
@@ -103,7 +109,7 @@ These APIs configure `dataScope` but are not row-filtered by it:
 | --- | --- | --- |
 | `GET /roles` | `system:role:list` | Returns role summaries with `dataScope` |
 | `POST /roles` | `system:role:create` | Stores the selected or defaulted scope |
-| `PUT /roles/{id}` | `system:role:update` | Replaces the selected or defaulted scope |
+| `PUT /roles/{id}` | `system:role:update` | Stores the selected scope, or preserves the persisted scope when omitted |
 
 ### User APIs
 

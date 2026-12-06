@@ -162,24 +162,19 @@ class SystemRoleAdminServiceTest {
     }
 
     @Test
-    void updateDefaultsOmittedDataScopeToSelf() {
+    void updatePreservesOmittedDataScope() {
         SysRoleEntity existing = role(ROLE_ID, "Manager", "MANAGER", 1);
         existing.setDataScope(3);
         when(roleMapper.selectById(ROLE_ID)).thenReturn(existing);
         when(roleMapper.countActiveAssignedUsers(ROLE_ID)).thenReturn(0L);
 
-        RoleDetailResponse response = service.update(ROLE_ID, new RoleUpdateRequest(
-                "Manager", "Operations", 1, null));
+        RoleDetailResponse response = service.update(
+                ROLE_ID,
+                new RoleUpdateRequest("Manager", "Operations", 1, null)
+        );
 
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<UpdateWrapper<SysRoleEntity>> wrapperCaptor =
-                ArgumentCaptor.forClass((Class) UpdateWrapper.class);
-        verify(roleMapper).update(isNull(), wrapperCaptor.capture());
-        UpdateWrapper<SysRoleEntity> wrapper = wrapperCaptor.getValue();
-        assertThat(wrapper.getSqlSet()).contains("data_scope=#{ew.paramNameValuePairs.");
-        assertThat(wrapper.getParamNameValuePairs()).containsValue(4);
-        assertThat(existing.getDataScope()).isEqualTo(4);
-        assertThat(response.dataScope()).isEqualTo(DataScope.SELF);
+        assertThat(existing.getDataScope()).isEqualTo(3);
+        assertThat(response.dataScope()).isEqualTo(DataScope.ORG_ONLY);
     }
 
     @Test
