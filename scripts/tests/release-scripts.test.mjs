@@ -300,3 +300,22 @@ test('release workflow is syntactically valid YAML', () => {
 
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('environment example documents the release contract', () => {
+  const content = readFileSync('.env.example', 'utf8');
+  [
+    'MYSQL_DATABASE=',
+    'MYSQL_USER=',
+    'MYSQL_PASSWORD=',
+    'MERIDIAN_REGISTRY=',
+    'MERIDIAN_BACKEND_IMAGE_NAME=',
+    'MERIDIAN_FRONTEND_IMAGE_NAME=',
+    'MERIDIAN_BACKEND_IMAGE=',
+    'MERIDIAN_FRONTEND_IMAGE=',
+    'MERIDIAN_BACKEND_HEALTH_URL=',
+    'MERIDIAN_FRONTEND_URL=',
+    'MERIDIAN_BACKUP_DIR=',
+  ].forEach(required => {
+    assert.ok(content.includes(required), `Missing ${required}`);
+  });
+});

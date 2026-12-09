@@ -25,6 +25,18 @@ The backend image uses a multi-stage Maven build. The runtime image contains the
 
 The frontend image uses a multi-stage Node build. The runtime image contains Nginx and the built Vite assets.
 
+## Deploy a published release image
+
+Copy `.env.example` to `.env.production`, set production values, then run:
+
+```bash
+./scripts/release-deploy.sh v0.1.0
+```
+
+The release overlay, `docker-compose.release.yml`, replaces source builds with the exact images from `MERIDIAN_BACKEND_IMAGE` and `MERIDIAN_FRONTEND_IMAGE`. Database migration is executed before backend deployment through the profile-only Flyway service.
+
+For the full release process, see [release.md](release.md).
+
 ## Production environment file
 
 Create a production environment file before starting the stack:
@@ -45,6 +57,8 @@ MERIDIAN_WEB_CORS_ALLOWED_ORIGINS=https://your-domain.example
 MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS=true
 MERIDIAN_REFRESH_COOKIE_SECURE=true
 ```
+
+The example file intentionally defaults `MERIDIAN_REFRESH_COOKIE_SECURE` to `false` for local HTTP use. Production must override it with `true`.
 
 Do not commit `.env.production`.
 

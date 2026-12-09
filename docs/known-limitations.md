@@ -30,13 +30,14 @@ These are accepted limitations, not latent partially implemented features.
 | `DP-BOUND-004` | Accepted | No multi-tenant isolation: organizations are authorization boundaries, not tenants. | A deployment and its database represent one logical application population. If tenant isolation is required, provide deployment, database, or another explicit isolation boundary before relying on organization paths. |
 | `DP-BOUND-005` | Accepted | No data-scope cache: services resolve the effective scope for each supported request. | This favors correctness over query work. Monitor scope-resolution query cost; introduce caching only with invalidation tests and evidence that the cost is material. |
 | `DP-BOUND-006` | Accepted | No hidden SQL interceptor or automatic global row filtering. | Every supported read or mutation must add explicit mapper filters or service guards plus tests. New modules must not assume that data permissions are inherited automatically. |
+| `DP-BOUND-007` | Accepted | Database restore is manual. | Application rollback is image-only. If a migration is not backward compatible, the operator must choose a forward fix or explicitly restore a pre-migration backup. |
 
 ## CI and release status
 
 | ID | Status | Observation | Current control or follow-up |
 | --- | --- | --- | --- |
 | `DP-OPS-001` | Current | GitHub Actions CI exists in `.github/workflows/ci.yml` and runs backend Maven verification, frontend lint/test/typecheck/build, Docker Compose validation, and backend/frontend image builds. | Keep the workflow synchronized with the full local verification sequence and project tool versions. |
-| `DP-OPS-002` | Open | CD/release automation is not yet complete. There is no repository workflow that publishes, migrates, deploys, and rolls back a release end to end. | Production deployment remains a documented manual process. Before production use, define and test controlled migration, deployment, verification, and rollback steps. |
+| `DP-OPS-002` | Closed | CD/release automation was incomplete. | Tag-driven release workflow, immutable image publication, migration validation/migration scripts, deployment health checks, application rollback, and release documentation now exist. First real tag and target-server execution remain the operational acceptance steps. |
 
 ## Business-scenario uncertainty
 
