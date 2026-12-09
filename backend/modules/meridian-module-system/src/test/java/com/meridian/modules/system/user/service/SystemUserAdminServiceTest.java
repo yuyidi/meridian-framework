@@ -90,7 +90,11 @@ class SystemUserAdminServiceTest {
     private PasswordEncoder passwordEncoder;
     private PlatformTransactionManager transactionManager;
     private TransactionTemplate transactionTemplate;
-    private SystemUserAdminService service;
+    private UserAdminValidator validator;
+    private UserAdminAssembler assembler;
+    private UserAdminQueryService queryService;
+    private UserAdminCommandService commandService;
+    private UserRoleAssignmentService assignmentService;
 
     @BeforeEach
     void setUp() {
@@ -104,16 +108,31 @@ class SystemUserAdminServiceTest {
         passwordEncoder = new BCryptPasswordEncoder();
         transactionManager = Mockito.mock(PlatformTransactionManager.class);
         transactionTemplate = new TransactionTemplate(transactionManager);
-        service = new SystemUserAdminService(
+        validator = new UserAdminValidator(
                 userMapper,
                 roleMapper,
-                userRoleMapper,
-                permissionService,
+                orgMapper,
                 dataScopeResolver,
                 new DataScopeGuard(),
-                orgMapper,
+                permissionService,
+                BUILT_IN_ADMIN_USERNAME
+        );
+        assembler = new UserAdminAssembler(userRoleMapper, roleMapper, orgMapper);
+        queryService = new UserAdminQueryService(validator, assembler, userMapper, userRoleMapper);
+        assignmentService = new UserRoleAssignmentService(
+                validator,
+                permissionService,
+                userRoleMapper,
+                transactionTemplate
+        );
+        commandService = new UserAdminCommandService(
+                validator,
+                assembler,
+                assignmentService,
+                userMapper,
+                userRoleMapper,
+                permissionService,
                 passwordEncoder,
-                BUILT_IN_ADMIN_USERNAME,
                 transactionTemplate,
                 refreshTokenMapper
         );
@@ -137,7 +156,7 @@ class SystemUserAdminServiceTest {
         mapperPage.setTotal(11);
         when(userMapper.selectAdministrationUsers(any(), eq("alice"), eq(0), any())).thenReturn(mapperPage);
 
-        PageResult<UserPageResponse> result = service.pageUsers(
+        PageResult<UserPageResponse> result = queryService.pageUsers(
                 new UserPageRequest("  alice  ", 0, 3L, 2L));
 
         assertThat(result.getPage()).isEqualTo(3);
@@ -162,7 +181,7 @@ class SystemUserAdminServiceTest {
         mapperPage.setRecords(List.of(maskedUser));
         when(userMapper.selectAdministrationUsers(any(), eq("bob"), eq(0), any())).thenReturn(mapperPage);
 
-        PageResult<UserPageResponse> result = service.pageUsers(new UserPageRequest("bob", 0, 1L, 20L));
+        PageResult<UserPageResponse> result = queryService.pageUsers(new UserPageRequest("bob", 0, 1L, 20L));
 
         assertThat(result.getRecords()).singleElement().isEqualTo(new UserPageResponse(
                 "60", "bob", "Bob", "b***@example.com", "138****5678", "7", 1, CREATED_AT));
@@ -181,7 +200,7 @@ class SystemUserAdminServiceTest {
         mapperPage.setRecords(List.of(shortEmailUser, nullContactUser, shortPhoneUser));
         when(userMapper.selectAdministrationUsers(any(), eq("short"), eq(0), any())).thenReturn(mapperPage);
 
-        PageResult<UserPageResponse> result = service.pageUsers(new UserPageRequest("short", 0, 1L, 20L));
+        PageResult<UserPageResponse> result = queryService.pageUsers(new UserPageRequest("short", 0, 1L, 20L));
 
         assertThat(result.getRecords()).extracting(UserPageResponse::email, UserPageResponse::phone)
                 .containsExactly(
@@ -201,7 +220,7 @@ class SystemUserAdminServiceTest {
         Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
         when(userMapper.selectAdministrationUsers(any(), isNull(), isNull(), any())).thenReturn(mapperPage);
 
-        service.pageUsers(new UserPageRequest(null, null, 1L, 20L));
+        queryService.pageUsers(new UserPageRequest(null, null, 1L, 20L));
 
         verify(userMapper).selectAdministrationUsers(
                 any(),
@@ -218,7 +237,7 @@ class SystemUserAdminServiceTest {
         Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
         when(userMapper.selectAdministrationUsers(any(), isNull(), isNull(), any())).thenReturn(mapperPage);
 
-        service.pageUsers(new UserPageRequest(null, null, 1L, 20L));
+        queryService.pageUsers(new UserPageRequest(null, null, 1L, 20L));
 
         verify(userMapper).selectAdministrationUsers(
                 any(),
@@ -235,7 +254,7 @@ class SystemUserAdminServiceTest {
         Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
         when(userMapper.selectAdministrationUsers(any(), isNull(), isNull(), any())).thenReturn(mapperPage);
 
-        service.pageUsers(new UserPageRequest(null, null, 1L, 20L));
+        queryService.pageUsers(new UserPageRequest(null, null, 1L, 20L));
 
         verify(userMapper).selectAdministrationUsers(
                 any(),
@@ -252,7 +271,7 @@ class SystemUserAdminServiceTest {
         Page<SysUserEntity> mapperPage = new Page<>(1L, 20L);
         when(userMapper.selectAdministrationUsers(any(), isNull(), isNull(), any())).thenReturn(mapperPage);
 
-        service.pageUsers(new UserPageRequest(null, null, 1L, 20L));
+        queryService.pageUsers(new UserPageRequest(null, null, 1L, 20L));
 
         verify(userMapper).selectAdministrationUsers(
                 any(),
@@ -266,7 +285,7 @@ class SystemUserAdminServiceTest {
     void detailRejectsTargetUserOutsideDataScope() {
         arrangeCurrentUserOutsideTargetScope();
 
-        assertThatThrownBy(() -> service.detail(TARGET_USER_ID))
+        assertThatThrownBy(() -> queryService.detail(TARGET_USER_ID))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
@@ -280,7 +299,7 @@ class SystemUserAdminServiceTest {
     void updateRejectsTargetUserOutsideDataScope() {
         arrangeCurrentUserOutsideTargetScope();
 
-        assertThatThrownBy(() -> service.update(TARGET_USER_ID, updateRequest(Set.of("2"))))
+        assertThatThrownBy(() -> commandService.update(TARGET_USER_ID, updateRequest(Set.of("2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
@@ -295,7 +314,7 @@ class SystemUserAdminServiceTest {
     void deleteRejectsTargetUserOutsideDataScope() {
         arrangeCurrentUserOutsideTargetScope();
 
-        assertThatThrownBy(() -> service.delete(TARGET_USER_ID))
+        assertThatThrownBy(() -> commandService.delete(TARGET_USER_ID))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
@@ -309,7 +328,7 @@ class SystemUserAdminServiceTest {
     void statusChangeRejectsTargetUserOutsideDataScope() {
         arrangeCurrentUserOutsideTargetScope();
 
-        assertThatThrownBy(() -> service.changeStatus(TARGET_USER_ID, new UserStatusRequest(0)))
+        assertThatThrownBy(() -> commandService.changeStatus(TARGET_USER_ID, new UserStatusRequest(0)))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
@@ -323,7 +342,7 @@ class SystemUserAdminServiceTest {
     void passwordResetRejectsTargetUserOutsideDataScope() {
         arrangeCurrentUserOutsideTargetScope();
 
-        assertThatThrownBy(() -> service.resetPassword(
+        assertThatThrownBy(() -> commandService.resetPassword(
                 TARGET_USER_ID,
                 new UserResetPasswordRequest("replacement-strong-password")
         )).isInstanceOfSatisfying(BusinessException.class, exception -> {
@@ -339,7 +358,7 @@ class SystemUserAdminServiceTest {
     void roleAssignmentRejectsTargetUserOutsideDataScope() {
         arrangeCurrentUserOutsideTargetScope();
 
-        assertThatThrownBy(() -> service.assignUserRoles(TARGET_USER_ID, Set.of(2L)))
+        assertThatThrownBy(() -> assignmentService.assignUserRoles(TARGET_USER_ID, new UserRoleAssignRequest(Set.of("2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
@@ -370,7 +389,7 @@ class SystemUserAdminServiceTest {
                 "Created"
         );
 
-        assertThatThrownBy(() -> service.create(request))
+        assertThatThrownBy(() -> commandService.create(request))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
@@ -401,7 +420,7 @@ class SystemUserAdminServiceTest {
                 "Created"
         );
 
-        assertThatThrownBy(() -> service.create(request))
+        assertThatThrownBy(() -> commandService.create(request))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
@@ -423,7 +442,7 @@ class SystemUserAdminServiceTest {
         disabledDestination.setStatus(0);
         when(orgMapper.selectById(8L)).thenReturn(disabledDestination);
 
-        assertThatThrownBy(() -> service.update(TARGET_USER_ID, new UserUpdateRequest(
+        assertThatThrownBy(() -> commandService.update(TARGET_USER_ID, new UserUpdateRequest(
                 "Destination Updated",
                 "destination@example.com",
                 "13912345678",
@@ -467,7 +486,7 @@ class SystemUserAdminServiceTest {
         when(userMapper.selectById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "target", "Target", 1));
         when(userRoleMapper.selectRoleIdsByUserId(TARGET_USER_ID)).thenReturn(List.of(2L, 3L));
 
-        UserRolesResponse response = service.getUserRoles(TARGET_USER_ID);
+        UserRolesResponse response = queryService.getUserRoles(TARGET_USER_ID);
 
         assertThat(response).isEqualTo(new UserRolesResponse("60", List.of("2", "3")));
     }
@@ -477,7 +496,7 @@ class SystemUserAdminServiceTest {
         arrangeCurrentUserOutsideTargetScope();
         when(userRoleMapper.selectRoleIdsByUserId(TARGET_USER_ID)).thenReturn(List.of(2L, 3L));
 
-        assertThatThrownBy(() -> service.getUserRoles(TARGET_USER_ID))
+        assertThatThrownBy(() -> queryService.getUserRoles(TARGET_USER_ID))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
@@ -492,7 +511,7 @@ class SystemUserAdminServiceTest {
         currentUser(CURRENT_USER_ID);
         when(userMapper.selectById(404L)).thenReturn(null);
 
-        assertThatThrownBy(() -> service.assignUserRoles(404L, Set.of(2L)))
+        assertThatThrownBy(() -> assignmentService.assignUserRoles(404L, new UserRoleAssignRequest(Set.of("2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode().getCode()).isEqualTo("COMMON_0404");
                     assertThat(exception.getStatus()).isEqualTo(404);
@@ -509,7 +528,7 @@ class SystemUserAdminServiceTest {
         deleted.setDeleted(1);
         when(userMapper.selectById(TARGET_USER_ID)).thenReturn(deleted);
 
-        assertThatThrownBy(() -> service.assignUserRoles(TARGET_USER_ID, Set.of(2L)))
+        assertThatThrownBy(() -> assignmentService.assignUserRoles(TARGET_USER_ID, new UserRoleAssignRequest(Set.of("2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_NOT_FOUND));
 
@@ -522,7 +541,7 @@ class SystemUserAdminServiceTest {
         currentUser(CURRENT_USER_ID);
         when(userMapper.selectById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "target", "Target", 0));
 
-        assertThatThrownBy(() -> service.assignUserRoles(TARGET_USER_ID, Set.of(2L)))
+        assertThatThrownBy(() -> assignmentService.assignUserRoles(TARGET_USER_ID, new UserRoleAssignRequest(Set.of("2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_NOT_FOUND));
 
@@ -535,7 +554,7 @@ class SystemUserAdminServiceTest {
         currentUser(CURRENT_USER_ID);
         when(userMapper.selectById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "target", "Target", 1));
 
-        assertThatThrownBy(() -> service.assignUserRoles(TARGET_USER_ID, Set.of(999L)))
+        assertThatThrownBy(() -> assignmentService.assignUserRoles(TARGET_USER_ID, new UserRoleAssignRequest(Set.of("999"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getMessage()).contains("999"));
         SysRoleEntity disabledRole = role(3L, "DISABLED");
@@ -552,7 +571,7 @@ class SystemUserAdminServiceTest {
     private void assertUnavailableRoleIsRejected(SysRoleEntity rejectedRole) {
         when(roleMapper.selectActiveRolesByIds(Set.of(rejectedRole.getId())))
                 .thenReturn(List.of(rejectedRole));
-        assertThatThrownBy(() -> service.assignUserRoles(TARGET_USER_ID, Set.of(rejectedRole.getId())))
+        assertThatThrownBy(() -> assignmentService.assignUserRoles(TARGET_USER_ID, new UserRoleAssignRequest(Set.of(String.valueOf(rejectedRole.getId())))))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
                     assertThat(exception.getMessage()).contains(String.valueOf(rejectedRole.getId()));
@@ -567,7 +586,7 @@ class SystemUserAdminServiceTest {
                 .thenReturn(List.of(role(1L, "SUPER_ADMIN"), role(2L, "USER")));
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.assignUserRoles(TARGET_USER_ID, Set.of(1L, 2L)))
+        assertThatThrownBy(() -> assignmentService.assignUserRoles(TARGET_USER_ID, new UserRoleAssignRequest(Set.of("1", "2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
                     assertThat(exception.getMessage()).contains("SUPER_ADMIN");
@@ -585,7 +604,7 @@ class SystemUserAdminServiceTest {
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
         when(permissionService.isSuperAdmin(TARGET_USER_ID)).thenReturn(true);
 
-        assertThatThrownBy(() -> service.assignUserRoles(TARGET_USER_ID, Set.of(2L)))
+        assertThatThrownBy(() -> assignmentService.assignUserRoles(TARGET_USER_ID, new UserRoleAssignRequest(Set.of("2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
                     assertThat(exception.getMessage()).contains("SUPER_ADMIN");
@@ -603,7 +622,7 @@ class SystemUserAdminServiceTest {
                 .thenReturn(List.of(role(1L, "SUPER_ADMIN"), role(2L, "USER")));
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
 
-        service.assignUserRoles(TARGET_USER_ID, Set.of(1L, 2L));
+        assignmentService.assignUserRoles(TARGET_USER_ID, new UserRoleAssignRequest(Set.of("1", "2")));
 
         verify(userRoleMapper).deleteByUserId(TARGET_USER_ID);
         verify(userRoleMapper).insertAssignedRole(anyLong(), eq(TARGET_USER_ID), eq(1L));
@@ -617,7 +636,7 @@ class SystemUserAdminServiceTest {
         when(roleMapper.selectActiveRolesByIds(Set.of(2L))).thenReturn(List.of(role(2L, "USER")));
         when(permissionService.isSuperAdmin(TARGET_USER_ID)).thenReturn(true);
 
-        assertThatThrownBy(() -> service.assignUserRoles(TARGET_USER_ID, Set.of(2L)))
+        assertThatThrownBy(() -> assignmentService.assignUserRoles(TARGET_USER_ID, new UserRoleAssignRequest(Set.of("2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
                     assertThat(exception.getMessage()).contains("own SUPER_ADMIN");
@@ -638,7 +657,7 @@ class SystemUserAdminServiceTest {
         doThrow(insertFailure).when(userRoleMapper)
                 .insertAssignedRole(anyLong(), eq(TARGET_USER_ID), eq(2L));
 
-        UserAdminController controller = new UserAdminController(service);
+        UserAdminController controller = new UserAdminController(queryService, commandService, assignmentService);
         assertThatThrownBy(() -> controller.assignUserRoles(
                 TARGET_USER_ID,
                 new UserRoleAssignRequest(Set.of("2", "02"))
@@ -661,7 +680,7 @@ class SystemUserAdminServiceTest {
         TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
         when(transactionManager.getTransaction(any())).thenReturn(transaction);
 
-        service.assignUserRoles(TARGET_USER_ID, Set.of(2L));
+        assignmentService.assignUserRoles(TARGET_USER_ID, new UserRoleAssignRequest(Set.of("2")));
 
         InOrder ordered = inOrder(transactionManager, userRoleMapper);
         ordered.verify(transactionManager).getTransaction(any());
@@ -687,7 +706,7 @@ class SystemUserAdminServiceTest {
         when(roleMapper.selectActiveRolesByIds(Set.of(2L, 3L)))
                 .thenReturn(List.of(role(2L, "USER"), role(3L, "AUDITOR")));
 
-        UserDetailResponse response = service.detail(TARGET_USER_ID);
+        UserDetailResponse response = queryService.detail(TARGET_USER_ID);
 
         assertThat(response).isEqualTo(new UserDetailResponse(
                 "60",
@@ -712,7 +731,7 @@ class SystemUserAdminServiceTest {
         when(orgMapper.selectById(7L)).thenReturn(activeOrg());
         when(userMapper.countDuplicateUsername("alice", null)).thenReturn(1L);
 
-        assertThatThrownBy(() -> service.create(createRequest("alice", Set.of("2"))))
+        assertThatThrownBy(() -> commandService.create(createRequest("alice", Set.of("2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.COMMON_VALIDATION_ERROR);
                     assertThat(exception.getMessage()).contains("Username").contains("alice");
@@ -733,7 +752,7 @@ class SystemUserAdminServiceTest {
         when(orgMapper.selectById(7L)).thenReturn(disabledOrg);
         when(roleMapper.selectActiveRolesByIds(Set.of(999L))).thenReturn(List.of());
 
-        assertThatThrownBy(() -> service.create(createRequest("alice", Set.of("999"))))
+        assertThatThrownBy(() -> commandService.create(createRequest("alice", Set.of("999"))))
                 .isInstanceOf(BusinessException.class);
 
         verify(userMapper, never()).insert(any(SysUserEntity.class));
@@ -756,7 +775,7 @@ class SystemUserAdminServiceTest {
             return 1;
         }).when(userMapper).insert(any(SysUserEntity.class));
 
-        UserDetailResponse response = service.create(createRequest("alice", Set.of("2")));
+        UserDetailResponse response = commandService.create(createRequest("alice", Set.of("2")));
 
         assertThat(response.id()).isEqualTo("99");
         assertThat(response.username()).isEqualTo("alice");
@@ -777,7 +796,7 @@ class SystemUserAdminServiceTest {
         when(orgMapper.selectById(7L)).thenReturn(activeOrg());
         when(roleMapper.selectActiveRolesByIds(Set.of(2L))).thenReturn(List.of(role(2L, "User")));
 
-        assertThatThrownBy(() -> service.create(createRequest("alice", Set.of("2"))))
+        assertThatThrownBy(() -> commandService.create(createRequest("alice", Set.of("2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.AUTH_FORBIDDEN);
                     assertThat(exception.getStatus()).isEqualTo(403);
@@ -800,7 +819,7 @@ class SystemUserAdminServiceTest {
         when(transactionManager.getTransaction(any())).thenReturn(transaction);
         when(userMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
 
-        UserDetailResponse response = service.update(TARGET_USER_ID, updateRequest(Set.of("2")));
+        UserDetailResponse response = commandService.update(TARGET_USER_ID, updateRequest(Set.of("2")));
 
         assertThat(response.username()).isEqualTo("alice");
         verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
@@ -818,7 +837,7 @@ class SystemUserAdminServiceTest {
         when(userRoleMapper.selectRoleIdsByUserId(TARGET_USER_ID)).thenReturn(List.of(2L));
         when(roleMapper.selectActiveRolesByIds(Set.of(3L))).thenReturn(List.of(role(3L, "Manager")));
 
-        assertThatThrownBy(() -> service.update(TARGET_USER_ID, updateRequest(Set.of("3"))))
+        assertThatThrownBy(() -> commandService.update(TARGET_USER_ID, updateRequest(Set.of("3"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getErrorCode()).isEqualTo(StandardErrorCode.AUTH_FORBIDDEN);
                     assertThat(exception.getStatus()).isEqualTo(403);
@@ -840,7 +859,7 @@ class SystemUserAdminServiceTest {
         when(transactionManager.getTransaction(any())).thenReturn(transaction);
         when(userMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
 
-        UserDetailResponse response = service.update(TARGET_USER_ID, new UserUpdateRequest(
+        UserDetailResponse response = commandService.update(TARGET_USER_ID, new UserUpdateRequest(
                 "Alice Updated",
                 "new@example.com",
                 "13912345678",
@@ -876,7 +895,7 @@ class SystemUserAdminServiceTest {
         doThrow(insertFailure).when(userRoleMapper)
                 .insertAssignedRole(anyLong(), eq(TARGET_USER_ID), eq(3L));
 
-        assertThatThrownBy(() -> service.update(TARGET_USER_ID, updateRequest(Set.of("3"))))
+        assertThatThrownBy(() -> commandService.update(TARGET_USER_ID, updateRequest(Set.of("3"))))
                 .isSameAs(insertFailure);
 
         InOrder ordered = inOrder(transactionManager, userMapper, userRoleMapper);
@@ -893,7 +912,7 @@ class SystemUserAdminServiceTest {
         when(userMapper.selectAnyStatusById(CURRENT_USER_ID)).thenReturn(user(CURRENT_USER_ID, "current", "Current", 1));
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
 
-        assertThatThrownBy(() -> service.changeStatus(CURRENT_USER_ID, new UserStatusRequest(0)))
+        assertThatThrownBy(() -> commandService.changeStatus(CURRENT_USER_ID, new UserStatusRequest(0)))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getMessage()).contains("own account"));
 
@@ -907,14 +926,14 @@ class SystemUserAdminServiceTest {
         when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(builtInAdmin);
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.changeStatus(TARGET_USER_ID, new UserStatusRequest(0)))
+        assertThatThrownBy(() -> commandService.changeStatus(TARGET_USER_ID, new UserStatusRequest(0)))
                 .isInstanceOf(BusinessException.class);
         assertThat(builtInAdmin.getStatus()).isEqualTo(1);
 
         SysUserEntity superAdmin = user(61L, "super", "Super Admin", 1);
         when(userMapper.selectAnyStatusById(61L)).thenReturn(superAdmin);
         when(roleMapper.selectRoleCodesIgnoringUserStatus(61L)).thenReturn(List.of("SUPER_ADMIN"));
-        assertThatThrownBy(() -> service.changeStatus(61L, new UserStatusRequest(0)))
+        assertThatThrownBy(() -> commandService.changeStatus(61L, new UserStatusRequest(0)))
                 .isInstanceOf(BusinessException.class);
         verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
 
@@ -924,7 +943,7 @@ class SystemUserAdminServiceTest {
 
         currentUser(61L);
         when(permissionService.isSuperAdmin(61L)).thenReturn(true);
-        service.changeStatus(62L, new UserStatusRequest(1));
+        commandService.changeStatus(62L, new UserStatusRequest(1));
         verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
     }
 
@@ -935,16 +954,23 @@ class SystemUserAdminServiceTest {
         when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(configuredAdmin);
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
 
-        SystemUserAdminService configuredAdminService = new SystemUserAdminService(
+        UserAdminValidator configuredAdminValidator = new UserAdminValidator(
                 userMapper,
                 roleMapper,
-                userRoleMapper,
-                permissionService,
+                orgMapper,
                 dataScopeResolver,
                 new DataScopeGuard(),
-                orgMapper,
+                permissionService,
+                "rbac-admin"
+        );
+        UserAdminCommandService configuredAdminService = new UserAdminCommandService(
+                configuredAdminValidator,
+                assembler,
+                assignmentService,
+                userMapper,
+                userRoleMapper,
+                permissionService,
                 passwordEncoder,
-                "rbac-admin",
                 transactionTemplate,
                 refreshTokenMapper
         );
@@ -958,11 +984,11 @@ class SystemUserAdminServiceTest {
     void deleteCannotTargetSelfOrBuiltInAdmin() {
         currentUser(CURRENT_USER_ID);
         when(userMapper.selectAnyStatusById(CURRENT_USER_ID)).thenReturn(user(CURRENT_USER_ID, "current", "Current", 1));
-        assertThatThrownBy(() -> service.delete(CURRENT_USER_ID)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> commandService.delete(CURRENT_USER_ID)).isInstanceOf(BusinessException.class);
 
         SysUserEntity builtInAdmin = user(TARGET_USER_ID, "admin", "Built-in Admin", 1);
         when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(builtInAdmin);
-        assertThatThrownBy(() -> service.delete(TARGET_USER_ID)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> commandService.delete(TARGET_USER_ID)).isInstanceOf(BusinessException.class);
 
         verify(userMapper, never()).deleteById(anyLong());
     }
@@ -974,7 +1000,7 @@ class SystemUserAdminServiceTest {
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
         when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of("SUPER_ADMIN"));
 
-        assertThatThrownBy(() -> service.delete(TARGET_USER_ID))
+        assertThatThrownBy(() -> commandService.delete(TARGET_USER_ID))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getMessage()).contains("SUPER_ADMIN"));
 
@@ -987,10 +1013,10 @@ class SystemUserAdminServiceTest {
         when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "alice", "Alice", 1));
         when(userMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
 
-        assertThatThrownBy(() -> service.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("short")))
+        assertThatThrownBy(() -> commandService.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("short")))
                 .isInstanceOf(BusinessException.class);
 
-        service.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password"));
+        commandService.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password"));
         ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<SysUserEntity>> wrapperCaptor =
                 ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
         verify(userMapper).update(isNull(), wrapperCaptor.capture());
@@ -1009,7 +1035,7 @@ class SystemUserAdminServiceTest {
         TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
         when(transactionManager.getTransaction(any())).thenReturn(transaction);
 
-        service.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password"));
+        commandService.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password"));
 
         InOrder ordered = inOrder(transactionManager, userMapper, refreshTokenMapper);
         ordered.verify(transactionManager).getTransaction(any());
@@ -1029,7 +1055,7 @@ class SystemUserAdminServiceTest {
         TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
         when(transactionManager.getTransaction(any())).thenReturn(transaction);
 
-        assertThatThrownBy(() -> service.resetPassword(
+        assertThatThrownBy(() -> commandService.resetPassword(
                 TARGET_USER_ID,
                 new UserResetPasswordRequest("replacement-strong-password")
         )).isSameAs(revokeFailure);
@@ -1044,7 +1070,7 @@ class SystemUserAdminServiceTest {
         when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "admin", "Built-in Admin", 1));
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password")))
+        assertThatThrownBy(() -> commandService.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password")))
                 .isInstanceOf(BusinessException.class);
 
         verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
@@ -1060,7 +1086,7 @@ class SystemUserAdminServiceTest {
         when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of("SUPER_ADMIN"));
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.update(TARGET_USER_ID, updateRequest(Set.of("2"))))
+        assertThatThrownBy(() -> commandService.update(TARGET_USER_ID, updateRequest(Set.of("2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getMessage()).contains("SUPER_ADMIN"));
         verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
@@ -1071,7 +1097,7 @@ class SystemUserAdminServiceTest {
         when(transactionManager.getTransaction(any())).thenReturn(transaction);
         when(userMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
 
-        UserDetailResponse response = service.update(TARGET_USER_ID, updateRequest(Set.of("2")));
+        UserDetailResponse response = commandService.update(TARGET_USER_ID, updateRequest(Set.of("2")));
 
         assertThat(response.id()).isEqualTo("60");
         verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
@@ -1087,13 +1113,13 @@ class SystemUserAdminServiceTest {
         when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of("SUPER_ADMIN"));
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.delete(TARGET_USER_ID))
+        assertThatThrownBy(() -> commandService.delete(TARGET_USER_ID))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getMessage()).contains("SUPER_ADMIN"));
         verify(userMapper, never()).deleteById(anyLong());
 
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
-        service.delete(TARGET_USER_ID);
+        commandService.delete(TARGET_USER_ID);
         verify(userMapper).deleteById(TARGET_USER_ID);
     }
 
@@ -1105,7 +1131,7 @@ class SystemUserAdminServiceTest {
         when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of("SUPER_ADMIN"));
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.resetPassword(
+        assertThatThrownBy(() -> commandService.resetPassword(
                 TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password")))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getMessage()).contains("SUPER_ADMIN"));
@@ -1113,7 +1139,7 @@ class SystemUserAdminServiceTest {
 
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
         when(userMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
-        service.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password"));
+        commandService.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password"));
         verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
     }
 
@@ -1125,13 +1151,13 @@ class SystemUserAdminServiceTest {
         when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of("SUPER_ADMIN"));
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.changeStatus(TARGET_USER_ID, new UserStatusRequest(1)))
+        assertThatThrownBy(() -> commandService.changeStatus(TARGET_USER_ID, new UserStatusRequest(1)))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getMessage()).contains("SUPER_ADMIN"));
         verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
 
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
-        service.changeStatus(TARGET_USER_ID, new UserStatusRequest(1));
+        commandService.changeStatus(TARGET_USER_ID, new UserStatusRequest(1));
         verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
     }
 
@@ -1143,7 +1169,7 @@ class SystemUserAdminServiceTest {
         when(roleMapper.selectRoleCodesIgnoringUserStatus(TARGET_USER_ID)).thenReturn(List.of());
         when(permissionService.isSuperAdmin(CURRENT_USER_ID)).thenReturn(true);
 
-        assertThatThrownBy(() -> service.changeStatus(TARGET_USER_ID, new UserStatusRequest(0)))
+        assertThatThrownBy(() -> commandService.changeStatus(TARGET_USER_ID, new UserStatusRequest(0)))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getMessage()).contains("Built-in admin"));
         verify(userMapper, never()).update(any(SysUserEntity.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
@@ -1155,7 +1181,7 @@ class SystemUserAdminServiceTest {
         when(orgMapper.selectById(7L)).thenReturn(activeOrg());
         when(userMapper.countDuplicateUsername("archived", null)).thenReturn(1L);
 
-        assertThatThrownBy(() -> service.create(createRequest("archived", Set.of("2"))))
+        assertThatThrownBy(() -> commandService.create(createRequest("archived", Set.of("2"))))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getMessage()).contains("archived"));
 
@@ -1179,7 +1205,7 @@ class SystemUserAdminServiceTest {
             return 1;
         }).when(userMapper).insert(any(SysUserEntity.class));
 
-        UserDetailResponse response = service.create(createRequest("alice", Set.of("2")));
+        UserDetailResponse response = commandService.create(createRequest("alice", Set.of("2")));
 
         assertThat(persistedCreatedAt.get()).isNotNull();
         assertThat(response.createdAt()).isEqualTo(persistedCreatedAt.get());
@@ -1187,7 +1213,7 @@ class SystemUserAdminServiceTest {
 
     @Test
     void controllerContractsUseStringApiIdsAndExactSeededPermissions() throws Exception {
-        UserAdminController controller = new UserAdminController(service);
+        UserAdminController controller = new UserAdminController(queryService, commandService, assignmentService);
 
         assertThat(controller.getClass().getAnnotation(RestController.class)).isNotNull();
         assertThat(controller.getClass().getAnnotation(RequestMapping.class).value()).containsExactly("/api/system");

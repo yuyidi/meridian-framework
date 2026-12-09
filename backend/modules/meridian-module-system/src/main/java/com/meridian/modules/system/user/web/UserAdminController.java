@@ -10,15 +10,13 @@ import com.meridian.modules.system.user.dto.UserResetPasswordRequest;
 import com.meridian.modules.system.user.dto.UserRolesResponse;
 import com.meridian.modules.system.user.dto.UserStatusRequest;
 import com.meridian.modules.system.user.dto.UserUpdateRequest;
-import com.meridian.modules.system.user.service.SystemUserAdminService;
-import com.meridian.platform.core.error.StandardErrorCode;
-import com.meridian.platform.core.exception.BusinessException;
+import com.meridian.modules.system.user.service.UserAdminCommandService;
+import com.meridian.modules.system.user.service.UserAdminQueryService;
+import com.meridian.modules.system.user.service.UserRoleAssignmentService;
 import com.meridian.platform.core.result.PageResult;
 import com.meridian.platform.core.result.Result;
 import org.springframework.security.access.prepost.PreAuthorize;
 import jakarta.validation.Valid;
-import java.util.LinkedHashSet;
-import java.util.Set;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -32,35 +30,43 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/system")
 public class UserAdminController {
-    private final SystemUserAdminService userAdminService;
+    private final UserAdminQueryService queryService;
+    private final UserAdminCommandService commandService;
+    private final UserRoleAssignmentService roleAssignmentService;
 
-    public UserAdminController(SystemUserAdminService userAdminService) {
-        this.userAdminService = userAdminService;
+    public UserAdminController(
+            UserAdminQueryService queryService,
+            UserAdminCommandService commandService,
+            UserRoleAssignmentService roleAssignmentService
+    ) {
+        this.queryService = queryService;
+        this.commandService = commandService;
+        this.roleAssignmentService = roleAssignmentService;
     }
 
     @GetMapping("/users")
     @PreAuthorize("hasAuthority('PERMISSION_system:user:list')")
     public Result<PageResult<UserPageResponse>> pageUsers(UserPageRequest request) {
-        return Result.success(userAdminService.pageUsers(request));
+        return Result.success(queryService.pageUsers(request));
     }
 
     @GetMapping("/users/{userId}/roles")
     @PreAuthorize("hasAuthority('PERMISSION_system:user:assign-role')")
     public Result<UserRolesResponse> getUserRoles(@PathVariable Long userId) {
-        return Result.success(userAdminService.getUserRoles(userId));
+        return Result.success(queryService.getUserRoles(userId));
     }
 
     @GetMapping("/users/{id}")
     @PreAuthorize("hasAuthority('PERMISSION_system:user:list')")
     public Result<UserDetailResponse> detail(@PathVariable Long id) {
-        return Result.success(userAdminService.detail(id));
+        return Result.success(queryService.detail(id));
     }
 
     @OperationLog(module = "用户管理", action = "创建用户")
     @PostMapping("/users")
     @PreAuthorize("hasAuthority('PERMISSION_system:user:create')")
     public Result<UserDetailResponse> create(@Valid @RequestBody UserCreateRequest request) {
-        return Result.success(userAdminService.create(request));
+        return Result.success(commandService.create(request));
     }
 
     @OperationLog(module = "用户管理", action = "更新用户")
@@ -70,14 +76,14 @@ public class UserAdminController {
             @PathVariable Long id,
             @Valid @RequestBody UserUpdateRequest request
     ) {
-        return Result.success(userAdminService.update(id, request));
+        return Result.success(commandService.update(id, request));
     }
 
     @OperationLog(module = "用户管理", action = "删除用户")
     @DeleteMapping("/users/{id}")
     @PreAuthorize("hasAuthority('PERMISSION_system:user:delete')")
     public Result<Void> delete(@PathVariable Long id) {
-        userAdminService.delete(id);
+        commandService.delete(id);
         return Result.success();
     }
 
@@ -88,7 +94,7 @@ public class UserAdminController {
             @PathVariable Long id,
             @Valid @RequestBody UserStatusRequest request
     ) {
-        userAdminService.changeStatus(id, request);
+        commandService.changeStatus(id, request);
         return Result.success();
     }
 
@@ -99,7 +105,7 @@ public class UserAdminController {
             @PathVariable Long id,
             @Valid @RequestBody UserResetPasswordRequest request
     ) {
-        userAdminService.resetPassword(id, request);
+        commandService.resetPassword(id, request);
         return Result.success();
     }
 
@@ -110,22 +116,8 @@ public class UserAdminController {
             @PathVariable Long userId,
             @Valid @RequestBody UserRoleAssignRequest request
     ) {
-        userAdminService.assignUserRoles(userId, parseRoleIds(request.roleIds()));
+        roleAssignmentService.assignUserRoles(userId, request);
         return Result.success();
     }
 
-    private Set<Long> parseRoleIds(Set<String> roleIds) {
-        Set<Long> parsedRoleIds = new LinkedHashSet<>();
-        for (String roleId : roleIds) {
-            try {
-                parsedRoleIds.add(Long.valueOf(roleId));
-            } catch (NumberFormatException exception) {
-                throw new BusinessException(
-                        StandardErrorCode.COMMON_VALIDATION_ERROR,
-                        "Role ID must be a valid numeric string: " + roleId
-                );
-            }
-        }
-        return parsedRoleIds;
-    }
 }
