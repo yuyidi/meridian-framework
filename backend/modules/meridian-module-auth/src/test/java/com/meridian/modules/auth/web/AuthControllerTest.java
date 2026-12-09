@@ -3,7 +3,7 @@ package com.meridian.modules.auth.web;
 import com.meridian.modules.auth.dto.LoginRequest;
 import com.meridian.modules.auth.dto.LoginResponse;
 import com.meridian.modules.auth.service.AuthService;
-import com.meridian.modules.system.model.UserSummary;
+import com.meridian.modules.system.shared.model.UserSummary;
 import com.meridian.platform.core.result.Result;
 import jakarta.servlet.http.Cookie;
 import java.util.Set;

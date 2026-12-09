@@ -6,7 +6,7 @@ import com.meridian.modules.auth.dto.RefreshResponse;
 import com.meridian.modules.auth.error.AuthErrorCode;
 import com.meridian.modules.auth.service.RefreshTokenService.IssuedRefreshToken;
 import com.meridian.modules.auth.service.RefreshTokenService.RotatedRefreshToken;
-import com.meridian.modules.system.model.UserSummary;
+import com.meridian.modules.system.shared.model.UserSummary;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.security.config.JwtProperties;
 import com.meridian.platform.security.config.RefreshCookieProperties;

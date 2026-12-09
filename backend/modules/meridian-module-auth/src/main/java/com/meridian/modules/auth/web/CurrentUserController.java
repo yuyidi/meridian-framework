@@ -1,7 +1,7 @@
 package com.meridian.modules.auth.web;
 
-import com.meridian.modules.system.model.MenuNode;
-import com.meridian.modules.system.service.SystemMenuService;
+import com.meridian.modules.system.menu.model.MenuNode;
+import com.meridian.modules.system.menu.service.SystemMenuService;
 import com.meridian.platform.core.error.StandardErrorCode;
 import com.meridian.platform.core.exception.BusinessException;
 import com.meridian.platform.core.result.Result;
