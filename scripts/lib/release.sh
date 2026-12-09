@@ -156,12 +156,16 @@ verify_release_checkout() {
   fi
   local status_line
   local has_unexpected_changes=false
-  while IFS= read -r status_line; do
-    if [[ "$status_line" != '?? .env.production' ]]; then
-      has_unexpected_changes=true
-      break
-    fi
-  done <<< "$working_tree"
+  if [[ -z "$working_tree" ]]; then
+    :
+  else
+    while IFS= read -r status_line; do
+      if [[ "$status_line" != '?? .env.production' ]]; then
+        has_unexpected_changes=true
+        break
+      fi
+    done <<< "$working_tree"
+  fi
   if [[ "$has_unexpected_changes" == true ]]; then
     fail "Working tree is not clean at the release tag"
   fi

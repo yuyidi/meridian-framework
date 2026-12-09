@@ -43,6 +43,14 @@ test('release checkout permits an untracked production environment file only', (
   const ignored = runBash('git check-ignore -q .env.production');
   assert.equal(ignored.status, 0, ignored.stderr);
 
+  const clean = createFakeGit();
+  const cleanResult = runBash(
+    'source scripts/lib/release.sh; verify_release_checkout v0.1.0',
+    {GIT: join(clean.dir, 'git')},
+  );
+  assert.equal(cleanResult.status, 0, cleanResult.stderr);
+  assert.match(cleanResult.stdout, /Verified clean checkout at release tag v0\.1\.0/);
+
   const allowed = createFakeGit({statusOutput: '?? .env.production'});
   const allowedResult = runBash(
     'source scripts/lib/release.sh; verify_release_checkout v0.1.0',
