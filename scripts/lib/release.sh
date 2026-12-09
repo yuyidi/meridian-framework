@@ -154,7 +154,15 @@ verify_release_checkout() {
   if ! working_tree="$("$GIT" status --porcelain)"; then
     fail "Unable to inspect the working tree"
   fi
-  if [[ -n "$working_tree" ]]; then
+  local status_line
+  local has_unexpected_changes=false
+  while IFS= read -r status_line; do
+    if [[ "$status_line" != '?? .env.production' ]]; then
+      has_unexpected_changes=true
+      break
+    fi
+  done <<< "$working_tree"
+  if [[ "$has_unexpected_changes" == true ]]; then
     fail "Working tree is not clean at the release tag"
   fi
   if ! head_commit="$("$GIT" rev-parse HEAD)"; then

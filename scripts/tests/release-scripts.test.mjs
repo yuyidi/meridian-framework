@@ -39,6 +39,27 @@ test('release library rejects non-semantic tags', () => {
   assert.match(result.stderr, /Release version must match/);
 });
 
+test('release checkout permits an untracked production environment file only', () => {
+  const ignored = runBash('git check-ignore -q .env.production');
+  assert.equal(ignored.status, 0, ignored.stderr);
+
+  const allowed = createFakeGit({statusOutput: '?? .env.production'});
+  const allowedResult = runBash(
+    'source scripts/lib/release.sh; verify_release_checkout v0.1.0',
+    {GIT: join(allowed.dir, 'git')},
+  );
+  assert.equal(allowedResult.status, 0, allowedResult.stderr);
+  assert.match(allowedResult.stdout, /Verified clean checkout at release tag v0\.1\.0/);
+
+  const denied = createFakeGit({statusOutput: '?? .env.production\n?? unexpected-file'});
+  const deniedResult = runBash(
+    'source scripts/lib/release.sh; verify_release_checkout v0.1.0',
+    {GIT: join(denied.dir, 'git')},
+  );
+  assert.equal(deniedResult.status, 1);
+  assert.match(deniedResult.stderr, /Working tree is not clean/);
+});
+
 test('release library builds image references', () => {
   const result = runBash(
     'source scripts/lib/release.sh; image_reference ghcr.io/yuyidi meridian-backend v0.1.0'
@@ -119,14 +140,15 @@ function createFakeDocker({
   return {dir, log};
 }
 
-function createFakeGit({commit = 'a'.repeat(40), tagCommit = commit, dirty = false} = {}) {
+function createFakeGit({commit = 'a'.repeat(40), tagCommit = commit, dirty = false, statusOutput} = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'meridian-git-'));
   const log = join(dir, 'git.log');
+  const gitStatus = statusOutput ?? (dirty ? ' M local-change' : '');
   createExecutable(dir, 'git', `
     printf '%s\\n' "\$*" >> '${log}'
     case "\$*" in
       'rev-parse --verify refs/tags/v0.1.0^{commit}') echo '${tagCommit}' ;;
-      'status --porcelain') ${dirty ? "printf ' M local-change\\n'" : 'true'} ;;
+      'status --porcelain') printf '%s\\n' '${gitStatus}' ;;
       'rev-parse HEAD') echo '${commit}' ;;
       *) exit 2 ;;
     esac
