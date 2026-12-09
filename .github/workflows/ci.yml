@@ -54,3 +54,35 @@ jobs:
         run: docker build -t meridian-backend ./backend
       - name: Build frontend image
         run: docker build -t meridian-frontend ./frontend
+
+  release-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run release script tests
+        run: node --test scripts/tests/release-scripts.test.mjs
+      - name: Check shell syntax
+        run: |
+          bash -n scripts/lib/release.sh
+          bash -n scripts/db-validate.sh
+          bash -n scripts/db-migrate.sh
+          bash -n scripts/db-backup.sh
+          bash -n scripts/release-deploy.sh
+          bash -n scripts/release-rollback.sh
+      - name: Validate workflow YAML
+        run: |
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/ci.yml")'
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/release.yml")'
+      - name: Validate release Compose
+        env:
+          MERIDIAN_BACKEND_IMAGE: ghcr.io/yuyidi/meridian-backend:v0.1.0
+          MERIDIAN_FRONTEND_IMAGE: ghcr.io/yuyidi/meridian-frontend:v0.1.0
+        run: |
+          docker compose \
+            -f docker-compose.prod.yml \
+            -f docker-compose.release.yml \
+            --env-file .env.example \
+            config --quiet

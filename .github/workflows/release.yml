@@ -1,0 +1,198 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate release tag
+        run: |
+          if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tags must match vMAJOR.MINOR.PATCH" >&2
+            exit 1
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Verify backend
+        working-directory: backend
+        run: ./mvnw verify
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.9.0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: pnpm lint
+
+      - name: Test frontend
+        working-directory: frontend
+        run: pnpm test
+
+      - name: Typecheck frontend
+        working-directory: frontend
+        run: pnpm typecheck
+
+      - name: Build frontend
+        working-directory: frontend
+        run: pnpm build
+
+      - name: Validate release Compose
+        env:
+          MERIDIAN_BACKEND_IMAGE: ghcr.io/yuyidi/meridian-backend:v0.0.0
+          MERIDIAN_FRONTEND_IMAGE: ghcr.io/yuyidi/meridian-frontend:v0.0.0
+        run: |
+          docker compose \
+            -f docker-compose.prod.yml \
+            -f docker-compose.release.yml \
+            --env-file .env.example \
+            config --quiet
+
+      - name: Verify release script contracts
+        run: node --test scripts/tests/release-scripts.test.mjs
+
+  images:
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+
+      - name: Prepare release metadata
+        run: |
+          echo "VERSION=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+          echo "IMAGE_NAMESPACE=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/meridian-backend:${{ env.VERSION }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/meridian-backend:${{ env.SHORT_SHA }}
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/meridian-frontend:${{ env.VERSION }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/meridian-frontend:${{ env.SHORT_SHA }}
+
+  latest:
+    runs-on: ubuntu-latest
+    needs: images
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+
+      - name: Prepare release metadata
+        run: |
+          echo "VERSION=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          echo "IMAGE_NAMESPACE=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish backend latest tag
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/meridian-backend:latest
+
+      - name: Publish frontend latest tag
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/meridian-frontend:latest
+
+  release:
+    runs-on: ubuntu-latest
+    needs: latest
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+
+      - name: Prepare release metadata
+        run: |
+          echo "VERSION=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+          echo "IMAGE_NAMESPACE=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+
+      - name: Build migration bundle
+        run: |
+          mkdir -p release-assets
+          tar -czf "release-assets/meridian-migrations-${GITHUB_REF_NAME}.tar.gz" \
+            -C backend/meridian-server/src/main/resources/db/migration .
+
+      - name: Generate migration checksum
+        run: |
+          cd release-assets
+          sha256sum "meridian-migrations-${GITHUB_REF_NAME}.tar.gz" \
+            > "meridian-migrations-${GITHUB_REF_NAME}.tar.gz.sha256"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.VERSION }}
+          name: ${{ env.VERSION }}
+          generate_release_notes: true
+          files: |
+            release-assets/meridian-migrations-${{ env.VERSION }}.tar.gz
+            release-assets/meridian-migrations-${{ env.VERSION }}.tar.gz.sha256

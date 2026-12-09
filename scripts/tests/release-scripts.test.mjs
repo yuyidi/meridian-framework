@@ -224,11 +224,13 @@ test('release deploy validates version and executes migration before image deplo
 
   assert.equal(result.status, 0, result.stderr);
   const commands = readFileSync(fake.docker.log, 'utf8');
-  const migrationIndex = commands.indexOf('run --rm --no-deps flyway validate');
+  const backupIndex = commands.indexOf('exec -T mysql sh -c');
+  const firstFlywayIndex = commands.indexOf('run --rm --no-deps flyway validate');
   const pullIndex = commands.indexOf('pull backend frontend');
   const upIndex = commands.indexOf('up -d backend frontend');
-  assert.ok(migrationIndex >= 0, commands);
-  assert.ok(pullIndex > migrationIndex, commands);
+  assert.ok(backupIndex >= 0, commands);
+  assert.ok(firstFlywayIndex > backupIndex, commands);
+  assert.ok(pullIndex > firstFlywayIndex, commands);
   assert.ok(upIndex > pullIndex, commands);
   assert.match(result.stdout, /Deployed Meridian v0.1.0/);
 });
@@ -271,4 +273,30 @@ test('release overlay defines the profile-only Flyway database connection', () =
   assert.ok(overlay.includes('FLYWAY_USER: ${MYSQL_USER:?MYSQL_USER is required}'));
   assert.ok(overlay.includes('FLYWAY_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}'));
   assert.ok(overlay.includes('./backend/meridian-server/src/main/resources/db/migration:/flyway/sql:ro'));
+});
+
+test('release overlay resets image services to exact image references', () => {
+  const overlay = readFileSync('docker-compose.release.yml', 'utf8');
+
+  assert.ok(
+    overlay.includes(
+      '  backend:\n    build: !reset null\n    image: ${MERIDIAN_BACKEND_IMAGE:?MERIDIAN_BACKEND_IMAGE is required}'
+    ),
+    overlay
+  );
+  assert.ok(
+    overlay.includes(
+      '  frontend:\n    build: !reset null\n    image: ${MERIDIAN_FRONTEND_IMAGE:?MERIDIAN_FRONTEND_IMAGE is required}'
+    ),
+    overlay
+  );
+});
+
+test('release workflow is syntactically valid YAML', () => {
+  const result = spawnSync('ruby', [
+    '-e',
+    'require "yaml"; YAML.load_file(".github/workflows/release.yml")',
+  ], {cwd: root, encoding: 'utf8'});
+
+  assert.equal(result.status, 0, result.stderr);
 });
