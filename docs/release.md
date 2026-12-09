@@ -30,7 +30,16 @@ cd backend && ./mvnw verify
 cd ../frontend && pnpm install --frozen-lockfile && pnpm lint && pnpm test && pnpm typecheck && pnpm build
 cd ..
 node --test scripts/tests/release-scripts.test.mjs
-bash -n scripts/lib/release.sh scripts/db-validate.sh scripts/db-migrate.sh scripts/db-backup.sh scripts/release-deploy.sh scripts/release-rollback.sh
+for script in \
+  scripts/lib/release.sh \
+  scripts/db-validate.sh \
+  scripts/db-migrate.sh \
+  scripts/db-backup.sh \
+  scripts/release-deploy.sh \
+  scripts/release-rollback.sh
+do
+  bash -n "$script" || exit 1
+done
 ```
 
 ## Publish a release

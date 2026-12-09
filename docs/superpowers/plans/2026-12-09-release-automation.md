@@ -583,7 +583,13 @@ Run:
 
 ```bash
 node --test scripts/tests/release-scripts.test.mjs
-bash -n scripts/db-validate.sh scripts/db-migrate.sh scripts/db-backup.sh
+for script in \
+  scripts/db-validate.sh \
+  scripts/db-migrate.sh \
+  scripts/db-backup.sh
+do
+  bash -n "$script" || exit 1
+done
 ```
 
 Expected: all Node tests pass and all Bash syntax checks exit zero.
@@ -870,7 +876,12 @@ Run:
 
 ```bash
 node --test scripts/tests/release-scripts.test.mjs
-bash -n scripts/release-deploy.sh scripts/release-rollback.sh
+for script in \
+  scripts/release-deploy.sh \
+  scripts/release-rollback.sh
+do
+  bash -n "$script" || exit 1
+done
 MERIDIAN_BACKEND_IMAGE=ghcr.io/yuyidi/meridian-backend:v0.1.0 \
 MERIDIAN_FRONTEND_IMAGE=ghcr.io/yuyidi/meridian-frontend:v0.1.0 \
 docker compose \
@@ -1176,7 +1187,16 @@ Run:
 
 ```bash
 node --test scripts/tests/release-scripts.test.mjs
-bash -n scripts/lib/release.sh scripts/db-validate.sh scripts/db-migrate.sh scripts/db-backup.sh scripts/release-deploy.sh scripts/release-rollback.sh
+for script in \
+  scripts/lib/release.sh \
+  scripts/db-validate.sh \
+  scripts/db-migrate.sh \
+  scripts/db-backup.sh \
+  scripts/release-deploy.sh \
+  scripts/release-rollback.sh
+do
+  bash -n "$script" || exit 1
+done
 ruby -e 'require "yaml"; YAML.load_file(".github/workflows/ci.yml"); YAML.load_file(".github/workflows/release.yml")'
 MERIDIAN_BACKEND_IMAGE=ghcr.io/yuyidi/meridian-backend:v0.1.0 \
 MERIDIAN_FRONTEND_IMAGE=ghcr.io/yuyidi/meridian-frontend:v0.1.0 \
@@ -1320,7 +1340,16 @@ cd backend && ./mvnw verify
 cd ../frontend && pnpm install --frozen-lockfile && pnpm lint && pnpm test && pnpm typecheck && pnpm build
 cd ..
 node --test scripts/tests/release-scripts.test.mjs
-bash -n scripts/lib/release.sh scripts/db-validate.sh scripts/db-migrate.sh scripts/db-backup.sh scripts/release-deploy.sh scripts/release-rollback.sh
+for script in \
+  scripts/lib/release.sh \
+  scripts/db-validate.sh \
+  scripts/db-migrate.sh \
+  scripts/db-backup.sh \
+  scripts/release-deploy.sh \
+  scripts/release-rollback.sh
+do
+  bash -n "$script" || exit 1
+done
 ```
 
 ## Publish a release
@@ -1436,7 +1465,16 @@ Run:
 
 ```bash
 node --test scripts/tests/release-scripts.test.mjs
-bash -n scripts/lib/release.sh scripts/db-validate.sh scripts/db-migrate.sh scripts/db-backup.sh scripts/release-deploy.sh scripts/release-rollback.sh
+for script in \
+  scripts/lib/release.sh \
+  scripts/db-validate.sh \
+  scripts/db-migrate.sh \
+  scripts/db-backup.sh \
+  scripts/release-deploy.sh \
+  scripts/release-rollback.sh
+do
+  bash -n "$script" || exit 1
+done
 ruby -e 'require "yaml"; YAML.load_file(".github/workflows/ci.yml"); YAML.load_file(".github/workflows/release.yml")'
 MERIDIAN_BACKEND_IMAGE=ghcr.io/yuyidi/meridian-backend:v0.1.0 \
 MERIDIAN_FRONTEND_IMAGE=ghcr.io/yuyidi/meridian-frontend:v0.1.0 \
