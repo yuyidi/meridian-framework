@@ -27,13 +27,28 @@ The frontend image uses a multi-stage Node build. The runtime image contains Ngi
 
 ## Deploy a published release image
 
-Copy `.env.example` to `.env.production`, set production values, then run:
+Copy `.env.example` to `.env.production`, set production values, check out the exact release tag with a clean working tree, then run:
 
 ```bash
 ./scripts/release-deploy.sh v0.1.0
 ```
 
-The release overlay, `docker-compose.release.yml`, replaces source builds with the exact images from `MERIDIAN_BACKEND_IMAGE` and `MERIDIAN_FRONTEND_IMAGE`. Database migration is executed before backend deployment through the profile-only Flyway service.
+For a fresh MySQL database, use the separate first-deployment command:
+
+```bash
+./scripts/release-deploy.sh --bootstrap v0.1.0
+```
+
+The application overlay, `docker-compose.release.yml`, replaces source builds with exact images derived from `MERIDIAN_REGISTRY`, the image names, and the release tag. Deployment pulls both images before database mutation, resolves their immutable SHA-256 digests, and starts those digests. Database migration runs through the database overlay, `docker-compose.migration.yml`, which does not require backend or frontend image variables.
+
+All release paths use `MERIDIAN_COMPOSE_PROJECT_NAME` (default `meridian-production`) so database and application operations address the same MySQL volume. Production-style source builds should use the same explicit project:
+
+```bash
+docker compose -p meridian-production \
+  -f docker-compose.prod.yml \
+  --env-file .env.production \
+  up -d --build
+```
 
 For the full release process, see [release.md](release.md).
 
@@ -56,7 +71,16 @@ APP_SECURITY_JWT_SECRET=<at-least-32-bytes>
 MERIDIAN_WEB_CORS_ALLOWED_ORIGINS=https://your-domain.example
 MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS=true
 MERIDIAN_REFRESH_COOKIE_SECURE=true
+MERIDIAN_REGISTRY=ghcr.io/yuyidi
+MERIDIAN_BACKEND_IMAGE_NAME=meridian-backend
+MERIDIAN_FRONTEND_IMAGE_NAME=meridian-frontend
+MERIDIAN_BACKEND_HEALTH_URL=https://your-domain.example/api/health
+MERIDIAN_FRONTEND_URL=https://your-domain.example/
+MERIDIAN_COMPOSE_PROJECT_NAME=meridian-production
+MERIDIAN_BACKUP_DIR=/secure/backup/path
 ```
+
+`MYSQL_HOST` and `MYSQL_PORT` in `.env.example` support local development access from the host. The Compose-network migration scripts connect to `mysql:3306` and do not use those values. Set `MERIDIAN_CONFIRM_SCHEMA_COMPATIBLE=true` only for an explicit rollback invocation; do not store an acknowledgement in `.env.production`.
 
 The example file intentionally defaults `MERIDIAN_REFRESH_COOKIE_SECURE` to `false` for local HTTP use. Production must override it with `true`.
 
@@ -67,7 +91,7 @@ Do not commit `.env.production`.
 From the repository root:
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+docker compose -p meridian-production -f docker-compose.prod.yml --env-file .env.production up -d --build
 ```
 
 The frontend is available at:
@@ -96,13 +120,19 @@ spring:
     enabled: false
 ```
 
-Run schema migrations before deploying the backend. Use one of:
+Run schema migrations before deploying the backend:
 
-- A dedicated migration job
-- A controlled CI/CD step
-- An operator-approved manual migration
+```bash
+./scripts/db-migrate.sh
+```
 
-Do not enable automatic Flyway migrations in production unless your release process explicitly requires it.
+For a fresh database, use:
+
+```bash
+./scripts/db-migrate.sh --bootstrap
+```
+
+The scripts use the pinned `flyway/flyway:12.4.0-alpine` image through `docker-compose.migration.yml` and connect to `mysql:3306` on the Compose network. They do not require application image variables. Do not enable automatic Flyway migrations in production unless your release process explicitly requires it.
 
 ## Production security checklist
 

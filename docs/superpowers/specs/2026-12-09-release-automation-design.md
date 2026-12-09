@@ -6,6 +6,7 @@
 - **Decision:** Approved by the project owner in conversation
 - **Scope:** Milestone 7 — controlled release, migration, verification, and rollback
 - **Target repository:** `meridian-framework`
+- **Final-review correction:** applied 2026-12-10 for preflight, Compose identity, first-run bootstrap, real MySQL integration, workflow least privilege, and rollback acknowledgement
 
 ## Problem
 
@@ -50,6 +51,9 @@ The release process will use the following repository-owned inputs:
 - Frontend Docker build context: `frontend/`.
 - Flyway migrations: `backend/meridian-server/src/main/resources/db/migration/`.
 - Production Compose base file: `docker-compose.prod.yml`.
+- Application image overlay: `docker-compose.release.yml`.
+- Database migration overlay: `docker-compose.migration.yml`.
+- Shared Compose project name: `MERIDIAN_COMPOSE_PROJECT_NAME`, defaulting to `meridian-production`.
 - Production environment file: `.env.production`, created from `.env.example`.
 
 ## Version and Image Strategy
@@ -65,7 +69,7 @@ ghcr.io/yuyidi/meridian-frontend:v0.1.0
 ghcr.io/yuyidi/meridian-frontend:d66bf47c5427
 ```
 
-The workflow will also publish a `latest` tag only after the complete verification job succeeds. `latest` is a convenience tag, not the deployment source of truth; deployment scripts require an explicit version.
+The workflow will also publish a `latest` tag only after the complete verification job succeeds by retagging the exact release-version image, not rebuilding it. `latest` is a convenience tag, not the deployment source of truth; deployment scripts require an explicit semantic-version tag and resolve it to a SHA-256 digest before deployment.
 
 ## Release Workflow
 
@@ -77,15 +81,17 @@ Jobs:
    - Check out the tag.
    - Run backend `./mvnw verify`.
    - Run frontend `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm test`, `pnpm typecheck`, and `pnpm build`.
-   - Run `docker compose config --quiet` against the production-style Compose configuration.
+   - Validate the database and application Compose configurations with `docker compose config --quiet`.
 2. **images**
    - Depend on `verify`.
    - Build backend and frontend images.
    - Log in to GHCR with the workflow-provided `GITHUB_TOKEN`.
    - Push both semantic-version and commit-SHA tags.
-   - Publish `latest` only after all release tags are pushed.
-3. **release**
+3. **latest**
    - Depend on `images`.
+   - Retag the exact verified semantic-version backend and frontend images as `latest` with `docker buildx imagetools create`; it does not rebuild them.
+4. **release**
+   - Depend on `latest`.
    - Create a GitHub Release for the tag.
    - Build a migration bundle from the repository migration directory.
    - Generate SHA-256 checksums for the migration bundle.
@@ -93,13 +99,24 @@ Jobs:
    - Use the tag name as the release title.
    - Use generated release notes from commit history.
 
-GitHub Actions will need the built-in permission to write packages and release content:
+Permissions are job-scoped rather than workflow-wide:
 
 ```yaml
-permissions:
-  contents: write
-  packages: write
+verify:
+  permissions:
+    contents: read
+images:
+  permissions:
+    packages: write
+latest:
+  permissions:
+    packages: write
+release:
+  permissions:
+    contents: write
 ```
+
+Every checkout sets `persist-credentials: false`, and all external actions are pinned to full commit SHAs.
 
 ## Migration Tooling
 
@@ -117,22 +134,17 @@ org.flywaydb:flyway-core:12.4.0
 
 Scripts will mount `backend/meridian-server/src/main/resources/db/migration` as read-only and will never modify migration files.
 
-### Database URL construction
+### Database Compose path and URL
 
-The scripts will construct a Flyway JDBC URL from `.env.production` variables:
+Database scripts combine `docker-compose.prod.yml` and `docker-compose.migration.yml` with the shared Compose project name. This path does not interpolate `MERIDIAN_BACKEND_IMAGE` or `MERIDIAN_FRONTEND_IMAGE`.
 
-```text
-jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT}/${MYSQL_DATABASE}
-```
-
-Defaults for a Docker Compose deployment will be:
+The Flyway service always connects on the Compose network:
 
 ```text
-MYSQL_HOST=127.0.0.1
-MYSQL_PORT=3306
+jdbc:mysql://mysql:3306/${MYSQL_DATABASE}
 ```
 
-The database name, username, and password always come from the environment file.
+`MYSQL_HOST` and `MYSQL_PORT` remain local-development host access variables and are not used by release migration scripts. The database name, username, and password always come from the environment file.
 
 ### `scripts/db-validate.sh`
 
@@ -153,18 +165,18 @@ Behavior:
 1. Require `.env.production`.
 2. Require the same variables as validation.
 3. Verify that Docker is running.
-4. Run `flyway validate` before migration.
+4. Run `flyway validate` before migration for routine operation.
 5. Run `flyway migrate`.
 6. Run `flyway validate` again after migration.
 7. Exit non-zero if any step fails.
 
-The script will support an optional environment variable:
+The script supports the explicit first-run form:
 
-```text
-MERIDIAN_SKIP_PREVALIDATE=true
+```bash
+./scripts/db-migrate.sh --bootstrap
 ```
 
-This is intended only for first-run bootstrapping when no schema history table exists yet. It will not skip the post-migration validation.
+Bootstrap mode skips only pre-migration validation when no schema history table exists yet. It always applies migrations and performs post-migration validation. The legacy `MERIDIAN_SKIP_PREVALIDATE=true` variable remains an explicit request with the same scope.
 
 ### `scripts/db-backup.sh`
 
@@ -174,10 +186,13 @@ Behavior:
 2. Require MySQL connection variables.
 3. Verify that Docker is running.
 4. Run `mysqldump` in the pinned `mysql:8.0` image.
-5. Write a timestamped gzip archive under `backups/`.
-6. Write a SHA-256 checksum alongside the archive.
-7. Print both output paths.
-8. Exit non-zero on failure.
+5. Write a timestamped gzip archive through a temporary file under `MERIDIAN_BACKUP_DIR`.
+6. Verify the archive is nonempty and passes `gzip -t`.
+7. Write a SHA-256 checksum through a temporary file.
+8. Publish both files atomically and with mode `0600`.
+9. Remove all partial output on failure.
+10. Print both output paths.
+11. Exit non-zero on failure.
 
 The default output directory is `backups/`, configurable with:
 
@@ -185,19 +200,33 @@ The default output directory is `backups/`, configurable with:
 MERIDIAN_BACKUP_DIR=/absolute/or/relative/path
 ```
 
-## Release Compose Overlay
+## Release Compose overlays
 
-A new file, `docker-compose.release.yml`, will override source-build behavior with immutable images.
+`docker-compose.release.yml` overrides source-build behavior with exact image references. `docker-compose.migration.yml` defines only the profile-gated Flyway service.
 
-The deploy command will combine:
+The application deploy path combines:
 
 ```bash
 docker compose \
+  -p "$MERIDIAN_COMPOSE_PROJECT_NAME" \
   -f docker-compose.prod.yml \
   -f docker-compose.release.yml \
   --env-file .env.production \
   up -d
 ```
+
+The database path combines:
+
+```bash
+docker compose \
+  -p "$MERIDIAN_COMPOSE_PROJECT_NAME" \
+  -f docker-compose.prod.yml \
+  -f docker-compose.migration.yml \
+  --env-file .env.production \
+  run --rm --no-deps flyway <command>
+```
+
+Both paths resolve the same Compose project and `meridian-mysql-prod-data` volume. The release overlay has no top-level `name`, so the shared explicit project name is authoritative.
 
 The overlay will set:
 
@@ -215,10 +244,11 @@ If the installed Docker Compose version does not support `!reset null`, the over
 
 ## Deployment Script
 
-`scripts/release-deploy.sh` will accept a required release version:
+`scripts/release-deploy.sh` will accept a required release version and an optional first-run flag:
 
 ```bash
 ./scripts/release-deploy.sh v0.1.0
+./scripts/release-deploy.sh --bootstrap v0.1.0
 ```
 
 It will:
@@ -226,14 +256,14 @@ It will:
 1. Validate that the version matches `v[0-9]+\.[0-9]+\.[0-9]+`.
 2. Validate that `.env.production` exists.
 3. Validate required environment variables.
-4. Derive image names from `MERIDIAN_REGISTRY`, `MERIDIAN_BACKEND_IMAGE_NAME`, and `MERIDIAN_FRONTEND_IMAGE_NAME`, with GHCR defaults.
-5. Validate that the backend and frontend image tags exist in the registry.
-6. Validate both Compose files with `docker compose config --quiet`.
-7. Verify that Docker is running.
-8. Verify the MySQL service is healthy.
-9. Run `scripts/db-validate.sh`.
-10. Run `scripts/db-migrate.sh`.
-11. Pull the exact backend and frontend release images.
+4. Derive exact image references from `MERIDIAN_REGISTRY`, `MERIDIAN_BACKEND_IMAGE_NAME`, and `MERIDIAN_FRONTEND_IMAGE_NAME`.
+5. Require a clean working tree whose `HEAD` is the exact release tag, or verify a supplied migration bundle checksum, inventory, and contents.
+6. Pull the backend and frontend release images before backup, validation, or migration.
+7. Resolve each tag to an immutable SHA-256 digest and deploy those digests.
+8. Validate the application Compose file with `docker compose config --quiet`.
+9. Verify that Docker is running and the MySQL service is healthy.
+10. Create the database backup unless explicitly skipped.
+11. Run pre-migration validation and migration for routine deployment; bootstrap mode skips only pre-migration validation.
 12. Start the release Compose stack.
 13. Wait for backend health.
 14. Request `/api/health` and require HTTP 200.
@@ -282,11 +312,13 @@ It will:
 1. Validate the version format.
 2. Validate `.env.production`.
 3. Validate required environment variables.
-4. Verify that Docker is running.
-5. Verify that the target backend and frontend images exist.
-6. Pull the target images.
-7. Update `MERIDIAN_BACKEND_IMAGE` and `MERIDIAN_FRONTEND_IMAGE`.
-8. Start the release Compose stack with those images.
+4. Require `MERIDIAN_CONFIRM_SCHEMA_COMPATIBLE=true` before any image pull or start.
+5. Log the operator acknowledgement.
+6. Verify that Docker is running.
+7. Verify that the target backend and frontend images exist.
+8. Pull the target images and resolve immutable SHA-256 digests.
+9. Update `MERIDIAN_BACKEND_IMAGE` and `MERIDIAN_FRONTEND_IMAGE`.
+10. Start the release Compose stack with those digests.
 9. Wait for backend health.
 10. Verify backend and frontend HTTP responses.
 11. Print the rollback result.
@@ -316,7 +348,7 @@ MYSQL_DATABASE=meridian_framework
 MYSQL_USER=meridian
 MYSQL_PASSWORD=change-me
 MYSQL_HOST=127.0.0.1
-MYSQL_PORT=3306
+MYSQL_PORT=33061
 APP_SECURITY_JWT_SECRET=change-to-at-least-32-bytes
 MERIDIAN_WEB_CORS_ALLOWED_ORIGINS=http://localhost:5173
 MERIDIAN_WEB_CORS_ALLOW_CREDENTIALS=true
@@ -329,6 +361,8 @@ MERIDIAN_FRONTEND_IMAGE=
 MERIDIAN_BACKEND_HEALTH_URL=http://127.0.0.1:8081/api/health
 MERIDIAN_FRONTEND_URL=http://127.0.0.1:8081/
 MERIDIAN_BACKUP_DIR=backups
+MERIDIAN_COMPOSE_PROJECT_NAME=meridian-production
+MERIDIAN_CONFIRM_SCHEMA_COMPATIBLE=
 ```
 
 Production values must be stored in `.env.production`, which must not be committed.
@@ -344,8 +378,11 @@ Every script must:
 - Never echo database passwords into logs.
 - Use `docker compose` rather than legacy `docker-compose`.
 - Refuse to continue if Docker is unavailable.
-- Refuse to deploy without exact image names.
+- Refuse to deploy without exact image references.
+- Resolve release tags to immutable SHA-256 digests before deployment.
+- Require HTTP status exactly `200` for health verification.
 - Refuse to proceed after failed migration validation.
+- Require an explicit rollback compatibility acknowledgement.
 
 ## Documentation
 
@@ -355,6 +392,8 @@ This phase will update:
 - `docs/deployment.md` — release image deployment path and prerequisites.
 - `docs/known-limitations.md` — replace the open `DP-OPS-002` entry with the implemented release process and remaining boundaries.
 - `.env.example` — complete release and deployment variable contract.
+- `docs/superpowers/specs/2026-12-09-release-automation-design.md` — final-review correction to the release safety design.
+- `docs/superpowers/plans/2026-12-09-release-automation.md` — final-review fix-wave plan and verification record.
 
 The release guide must include:
 
@@ -376,13 +415,14 @@ The release guide must include:
 The implementation must include automated and executable verification:
 
 1. `bash -n` syntax checks for all new scripts.
-2. `docker compose config --quiet` for base, release, and combined configurations.
+2. `docker compose config --quiet` for base, database, application, and combined configurations.
 3. Workflow YAML structural checks using Ruby's standard YAML parser.
 4. Shell contract tests for version and environment validation, using temporary files and mocked commands where necessary.
-5. Integration execution of `db-validate.sh` and `db-migrate.sh` against a temporary MySQL container.
-6. Full backend verification.
-7. Full frontend lint, test, typecheck, and build.
-8. Documentation review for stale release claims.
+5. Contract tests proving database scripts work with empty application image variables and that application/database Compose paths share one project and volume.
+6. Real MySQL 8 integration execution of first-run `db-migrate.sh --bootstrap`, `db-validate.sh`, and `db-backup.sh` against an ephemeral Compose project and temporary volume.
+7. Full backend verification.
+8. Full frontend lint, test, typecheck, and build.
+9. Documentation review for stale release claims.
 
 The release workflow itself cannot be fully exercised without pushing a real tag. Its first production-style execution is therefore the final acceptance step and must be performed only after all repository-level checks pass.
 
@@ -397,13 +437,14 @@ Milestone 7 is complete when:
 5. `scripts/db-validate.sh` validates a real MySQL schema without modifying it.
 6. `scripts/db-migrate.sh` applies pending migrations and validates afterward.
 7. `scripts/db-backup.sh` creates a compressed backup and checksum.
-8. `docker-compose.release.yml` deploys exact release images.
-9. `scripts/release-deploy.sh` performs migration, deployment, and health verification.
-10. `scripts/release-rollback.sh` restores a prior application image set.
-11. Rollback documentation clearly separates application rollback from database restoration.
-12. `.env.example` documents every release variable.
-13. Automated script, Compose, backend, and frontend checks pass.
-14. Documentation no longer marks release automation as an open operational gap.
+8. `docker-compose.release.yml` deploys exact release image digests.
+9. `scripts/release-deploy.sh` preflights source and images before database mutation, then performs migration, deployment, and health verification.
+10. A fresh database is reachable through `release-deploy.sh --bootstrap` and `db-migrate.sh --bootstrap`.
+11. `scripts/release-rollback.sh` restores a prior application image set only after `MERIDIAN_CONFIRM_SCHEMA_COMPATIBLE=true`.
+12. Rollback documentation clearly separates application rollback from database restoration.
+13. `.env.example` documents every release variable.
+14. Automated script, Compose, real MySQL integration, backend, and frontend checks pass.
+15. Documentation no longer marks release automation as an open operational gap.
 
 ## Open Boundaries
 

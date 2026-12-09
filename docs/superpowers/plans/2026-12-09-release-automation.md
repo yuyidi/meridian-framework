@@ -1,10 +1,12 @@
 # Meridian Release Automation Implementation Plan
 
+> Historical task sections record the original plan. The “Final whole-branch review fix wave” addendum at the end is authoritative for corrected preflight, Compose, bootstrap, integration, workflow-permission, and rollback behavior.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build Milestone 7 so tagged Meridian releases produce immutable images, controlled database migrations, deploy-time health checks, and application rollback tooling.
 
-**Architecture:** The repository gains a shared Bash release library, focused database and deployment scripts, a Compose release overlay, and a tag-triggered GitHub Actions workflow. The release overlay replaces source builds with exact image tags and adds a profile-only Flyway service, so migrations run inside the Compose network without exposing MySQL.
+**Architecture:** The repository gains a shared Bash release library, focused database and deployment scripts, a Compose release overlay, and a tag-triggered GitHub Actions workflow. The release overlay replaces source builds with exact image references, while a separate migration overlay provides the profile-only Flyway service, so migrations run inside the shared Compose network without exposing MySQL or requiring application images.
 
 **Tech Stack:** Bash, Docker Compose v2, Flyway 12.4.0, MySQL 8, GitHub Actions, GHCR, Node's built-in `node:test`, Maven, pnpm, Vite.
 
@@ -1514,3 +1516,75 @@ git commit -m "docs: document Meridian release and rollback process"
 - [ ] No production secret is committed.
 - [ ] Work is committed on `milestone-7-release-automation`.
 - [ ] A real semantic-version tag is created only after the user approves the first release.
+
+---
+
+## Final whole-branch review fix wave (2026-12-10)
+
+This addendum supersedes any earlier release-runbook wording that predates the final whole-branch review. It keeps the original task history and records the correction wave required for Milestone 7.
+
+### Scope
+
+Address all seven Important findings and the five practical Minor findings:
+
+1. Preflight clean-tag/source consistency and image availability before any database mutation; resolve and deploy immutable image digests.
+2. Split database migration Compose usage from application image interpolation.
+3. Use one explicit Compose project name for base, database, and application paths.
+4. Add explicit first-run bootstrap mode to deployment and migration.
+5. Add real MySQL 8 plus Flyway integration coverage.
+6. Apply job-scoped workflow permissions, disable checkout credential persistence, pin actions, and retag `latest` without rebuilding.
+7. Require `MERIDIAN_CONFIRM_SCHEMA_COMPATIBLE=true` before rollback image pull or start.
+8. Document Compose-network MySQL semantics, require HTTP 200, preserve unexpected-command exit context, make backups atomic and mode 0600, and keep passwords out of logs.
+
+### Implementation contract
+
+- Add `docker-compose.migration.yml` for the pinned `flyway/flyway:12.4.0-alpine` service.
+- Keep `docker-compose.release.yml` responsible only for exact backend/frontend image overrides.
+- Use `MERIDIAN_COMPOSE_PROJECT_NAME` (default `meridian-production`) in both Compose paths.
+- Use `DOCKER`, `GIT`, and `CURL` command overrides in tests; do not require GHCR credentials.
+- Support `./scripts/release-deploy.sh --bootstrap v0.1.0` and `./scripts/db-migrate.sh --bootstrap`.
+- Pull both release images and resolve SHA-256 digests before backup, validation, migration, or application start.
+- Require clean `HEAD` at the release tag by default. The explicit fallback must verify the published migration bundle checksum, inventory, and contents against local migrations.
+- Write backups through temporary files, validate gzip output, set mode 0600, publish archive and checksum together, and remove partial output on failure.
+- Require exact HTTP status 200 for backend and frontend checks.
+- Require the rollback acknowledgement before Docker image operations and log it.
+
+### Verification contract
+
+Run all of the following before committing:
+
+```bash
+node --test scripts/tests/release-scripts.test.mjs
+node --test scripts/tests/release-integration.test.mjs
+bash -n scripts/lib/release.sh
+bash -n scripts/db-validate.sh
+bash -n scripts/db-migrate.sh
+bash -n scripts/db-backup.sh
+bash -n scripts/release-deploy.sh
+bash -n scripts/release-rollback.sh
+ruby -e 'require "yaml"; YAML.load_file(".github/workflows/ci.yml")'
+ruby -e 'require "yaml"; YAML.load_file(".github/workflows/release.yml")'
+docker compose -p meridian-production -f docker-compose.prod.yml --env-file .env.example config --quiet
+docker compose -p meridian-production -f docker-compose.prod.yml -f docker-compose.migration.yml --env-file .env.example config --quiet
+MERIDIAN_BACKEND_IMAGE=ghcr.io/yuyidi/meridian-backend:v0.1.0 \
+MERIDIAN_FRONTEND_IMAGE=ghcr.io/yuyidi/meridian-frontend:v0.1.0 \
+docker compose -p meridian-production -f docker-compose.prod.yml -f docker-compose.release.yml --env-file .env.example config --quiet
+cd backend && ./mvnw verify
+cd ../frontend && pnpm lint && pnpm test && pnpm typecheck && pnpm build
+```
+
+Expected: every command exits zero. The real MySQL test must prove first-run bootstrap, post-migration validation, schema presence, nonempty valid backup, checksum validity, and cleanup of its temporary Compose project and volume.
+
+### Final review checklist
+
+- [ ] Every Important finding has a test or executable integration proof.
+- [ ] Database scripts work with empty application image variables.
+- [ ] Base, database, and application Compose paths resolve one project and one MySQL volume.
+- [ ] Fresh-database bootstrap is reachable through the documented first-deployment command.
+- [ ] Real MySQL/Flyway integration runs locally and in CI where Docker is available.
+- [ ] Release workflow permissions are job-scoped and actions are pinned to full commit SHAs.
+- [ ] Rollback fails without acknowledgement and succeeds with it.
+- [ ] No database password is printed or logged.
+- [ ] No migration is automatically reversed and no backup is automatically restored.
+- [ ] Full backend and frontend verification passes.
+- [ ] The fix wave is committed without pushing or creating a tag.

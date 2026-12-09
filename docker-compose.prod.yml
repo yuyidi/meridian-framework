@@ -1,7 +1,6 @@
 services:
   mysql:
     image: mysql:8.0
-    container_name: meridian-mysql-prod
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
@@ -24,7 +23,6 @@ services:
   backend:
     build:
       context: ./backend
-    container_name: meridian-backend-prod
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
@@ -41,7 +39,6 @@ services:
   frontend:
     build:
       context: ./frontend
-    container_name: meridian-frontend-prod
     ports:
       - "8081:80"
     depends_on:

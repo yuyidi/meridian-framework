@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib/release.sh"
+enable_unexpected_error_context
 
 require_env_file "$MERIDIAN_ENV_FILE"
 require_env MYSQL_DATABASE MYSQL_USER MYSQL_PASSWORD
@@ -14,5 +15,5 @@ docker_ready
 wait_for_mysql
 
 log "Validating database migrations"
-compose run --rm --no-deps flyway validate
+compose_database run --rm --no-deps flyway validate
 log "Database migration validation passed"
