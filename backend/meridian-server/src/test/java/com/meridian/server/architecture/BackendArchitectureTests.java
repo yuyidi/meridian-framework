@@ -46,4 +46,8 @@ class BackendArchitectureTests {
     @ArchTest
     static final ArchRule projectMustBeFreeOfPackageCycles =
         SlicesRuleDefinition.slices().matching("com.meridian.(*)..").should().beFreeOfCycles();
+
+    @ArchTest
+    static final ArchRule nestedModulePackagesMustBeFreeOfCycles =
+        SlicesRuleDefinition.slices().matching("com.meridian.modules.(**)..").should().beFreeOfCycles();
 }
