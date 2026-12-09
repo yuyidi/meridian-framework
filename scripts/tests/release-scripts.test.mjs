@@ -193,8 +193,82 @@ test('database scripts do not expose the database password', () => {
   assert.equal(validate.status, 0, validate.stderr);
   assert.equal(migrate.status, 0, migrate.stderr);
   assert.equal(backup.status, 0, backup.stderr);
-  const output = `${validate.stdout}${validate.stderr}${migrate.stdout}${migrate.stderr}`;
+  const output = `${validate.stdout}${validate.stderr}${migrate.stdout}${migrate.stderr}${backup.stdout}${backup.stderr}`;
   assert.doesNotMatch(output, /secret-value/);
   const commands = readFileSync(fake.log, 'utf8');
   assert.doesNotMatch(commands, /secret-value/);
+});
+
+function createFakeCurl({code = 0} = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'meridian-curl-'));
+  const curl = createExecutable(dir, 'curl', `exit ${code}`);
+  return {dir, curl};
+}
+
+function createFullFakeCommandEnvironment() {
+  const docker = createFakeDocker();
+  const curl = createFakeCurl();
+  const envFile = createEnvFile();
+  return {
+    env: {
+      PATH: `${docker.dir}:${curl.dir}:${process.env.PATH}`,
+      MERIDIAN_ENV_FILE: envFile,
+    },
+    docker,
+  };
+}
+
+test('release deploy validates version and executes migration before image deployment', () => {
+  const fake = createFullFakeCommandEnvironment();
+  const result = runScript('scripts/release-deploy.sh', ['v0.1.0'], fake.env);
+
+  assert.equal(result.status, 0, result.stderr);
+  const commands = readFileSync(fake.docker.log, 'utf8');
+  const migrationIndex = commands.indexOf('run --rm --no-deps flyway validate');
+  const pullIndex = commands.indexOf('pull backend frontend');
+  const upIndex = commands.indexOf('up -d backend frontend');
+  assert.ok(migrationIndex >= 0, commands);
+  assert.ok(pullIndex > migrationIndex, commands);
+  assert.ok(upIndex > pullIndex, commands);
+  assert.match(result.stdout, /Deployed Meridian v0.1.0/);
+});
+
+test('release deploy rejects an invalid version', () => {
+  const fake = createFullFakeCommandEnvironment();
+  const result = runScript('scripts/release-deploy.sh', ['0.1.0'], fake.env);
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Release version must match/);
+});
+
+test('release rollback deploys a prior image set without database migration', () => {
+  const fake = createFullFakeCommandEnvironment();
+  const result = runScript('scripts/release-rollback.sh', ['v0.1.0'], fake.env);
+
+  assert.equal(result.status, 0, result.stderr);
+  const commands = readFileSync(fake.docker.log, 'utf8');
+  assert.doesNotMatch(commands, / flyway /);
+  assert.match(commands, /pull backend frontend/);
+  assert.match(commands, /up -d backend frontend/);
+  assert.match(result.stdout, /Rolled back application images to v0.1.0/);
+});
+
+test('release rollback rejects an invalid version', () => {
+  const fake = createFullFakeCommandEnvironment();
+  const result = runScript('scripts/release-rollback.sh', ['latest'], fake.env);
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Release version must match/);
+});
+
+test('release overlay defines the profile-only Flyway database connection', () => {
+  const overlay = readFileSync('docker-compose.release.yml', 'utf8');
+
+  assert.ok(overlay.includes('image: flyway/flyway:12.4.0-alpine'));
+  assert.ok(overlay.includes('profiles:'));
+  assert.ok(overlay.includes('- tools'));
+  assert.ok(overlay.includes('FLYWAY_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:?MYSQL_DATABASE is required}'));
+  assert.ok(overlay.includes('FLYWAY_USER: ${MYSQL_USER:?MYSQL_USER is required}'));
+  assert.ok(overlay.includes('FLYWAY_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}'));
+  assert.ok(overlay.includes('./backend/meridian-server/src/main/resources/db/migration:/flyway/sql:ro'));
 });

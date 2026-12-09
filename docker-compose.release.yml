@@ -1,0 +1,21 @@
+name: meridian-release
+
+services:
+  backend:
+    build: !reset null
+    image: ${MERIDIAN_BACKEND_IMAGE:?MERIDIAN_BACKEND_IMAGE is required}
+
+  frontend:
+    build: !reset null
+    image: ${MERIDIAN_FRONTEND_IMAGE:?MERIDIAN_FRONTEND_IMAGE is required}
+
+  flyway:
+    image: flyway/flyway:12.4.0-alpine
+    profiles:
+      - tools
+    environment:
+      FLYWAY_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:?MYSQL_DATABASE is required}
+      FLYWAY_USER: ${MYSQL_USER:?MYSQL_USER is required}
+      FLYWAY_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}
+    volumes:
+      - ./backend/meridian-server/src/main/resources/db/migration:/flyway/sql:ro
