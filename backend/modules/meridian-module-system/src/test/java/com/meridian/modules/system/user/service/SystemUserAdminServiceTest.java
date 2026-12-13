@@ -16,7 +16,7 @@ import com.meridian.modules.system.user.dto.UserUpdateRequest;
 import com.meridian.modules.system.shared.entity.SysOrgEntity;
 import com.meridian.modules.system.shared.entity.SysRoleEntity;
 import com.meridian.modules.system.shared.entity.SysUserEntity;
-import com.meridian.modules.system.profile.mapper.ProfileRefreshTokenMapper;
+import com.meridian.modules.system.profile.service.ProfileRefreshTokenRevoker;
 import com.meridian.modules.system.shared.mapper.SysOrgMapper;
 import com.meridian.modules.system.shared.mapper.SysRoleMapper;
 import com.meridian.modules.system.shared.mapper.SysUserMapper;
@@ -84,7 +84,7 @@ class SystemUserAdminServiceTest {
     private SysRoleMapper roleMapper;
     private SysUserRoleMapper userRoleMapper;
     private SysOrgMapper orgMapper;
-    private ProfileRefreshTokenMapper refreshTokenMapper;
+    private ProfileRefreshTokenRevoker refreshTokenRevoker;
     private SystemPermissionService permissionService;
     private DataScopeResolver dataScopeResolver;
     private PasswordEncoder passwordEncoder;
@@ -102,7 +102,7 @@ class SystemUserAdminServiceTest {
         roleMapper = Mockito.mock(SysRoleMapper.class);
         userRoleMapper = Mockito.mock(SysUserRoleMapper.class);
         orgMapper = Mockito.mock(SysOrgMapper.class);
-        refreshTokenMapper = Mockito.mock(ProfileRefreshTokenMapper.class);
+        refreshTokenRevoker = Mockito.mock(ProfileRefreshTokenRevoker.class);
         permissionService = Mockito.mock(SystemPermissionService.class);
         dataScopeResolver = Mockito.mock(DataScopeResolver.class);
         passwordEncoder = new BCryptPasswordEncoder();
@@ -134,7 +134,7 @@ class SystemUserAdminServiceTest {
                 permissionService,
                 passwordEncoder,
                 transactionTemplate,
-                refreshTokenMapper
+                refreshTokenRevoker
         );
         currentUser(CURRENT_USER_ID);
         when(dataScopeResolver.resolve(anyLong())).thenAnswer(invocation ->
@@ -972,7 +972,7 @@ class SystemUserAdminServiceTest {
                 permissionService,
                 passwordEncoder,
                 transactionTemplate,
-                refreshTokenMapper
+                refreshTokenRevoker
         );
         assertThatThrownBy(() -> configuredAdminService.changeStatus(TARGET_USER_ID, new UserStatusRequest(0)))
                 .isInstanceOf(BusinessException.class);
@@ -1031,16 +1031,15 @@ class SystemUserAdminServiceTest {
         currentUser(CURRENT_USER_ID);
         when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "alice", "Alice", 1));
         when(userMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
-        when(refreshTokenMapper.revokeAllByUserId(eq(TARGET_USER_ID), any(LocalDateTime.class))).thenReturn(1);
         TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
         when(transactionManager.getTransaction(any())).thenReturn(transaction);
 
         commandService.resetPassword(TARGET_USER_ID, new UserResetPasswordRequest("replacement-strong-password"));
 
-        InOrder ordered = inOrder(transactionManager, userMapper, refreshTokenMapper);
+        InOrder ordered = inOrder(transactionManager, userMapper, refreshTokenRevoker);
         ordered.verify(transactionManager).getTransaction(any());
         ordered.verify(userMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
-        ordered.verify(refreshTokenMapper).revokeAllByUserId(eq(TARGET_USER_ID), any(LocalDateTime.class));
+        ordered.verify(refreshTokenRevoker).revokeAllForUser(TARGET_USER_ID);
         ordered.verify(transactionManager).commit(transaction);
     }
 
@@ -1050,8 +1049,8 @@ class SystemUserAdminServiceTest {
         when(userMapper.selectAnyStatusById(TARGET_USER_ID)).thenReturn(user(TARGET_USER_ID, "alice", "Alice", 1));
         when(userMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
         RuntimeException revokeFailure = new IllegalStateException("revoke failed");
-        doThrow(revokeFailure).when(refreshTokenMapper)
-                .revokeAllByUserId(eq(TARGET_USER_ID), any(LocalDateTime.class));
+        doThrow(revokeFailure).when(refreshTokenRevoker)
+                .revokeAllForUser(TARGET_USER_ID);
         TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
         when(transactionManager.getTransaction(any())).thenReturn(transaction);
 

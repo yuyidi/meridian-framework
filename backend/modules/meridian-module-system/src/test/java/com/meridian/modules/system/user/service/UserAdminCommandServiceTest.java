@@ -1,6 +1,6 @@
 package com.meridian.modules.system.user.service;
 
-import com.meridian.modules.system.profile.mapper.ProfileRefreshTokenMapper;
+import com.meridian.modules.system.profile.service.ProfileRefreshTokenRevoker;
 import com.meridian.modules.system.shared.entity.SysOrgEntity;
 import com.meridian.modules.system.shared.entity.SysRoleEntity;
 import com.meridian.modules.system.shared.entity.SysUserEntity;
@@ -50,7 +50,7 @@ class UserAdminCommandServiceTest {
     private SysUserRoleMapper userRoleMapper;
     private SystemPermissionService permissionService;
     private PasswordEncoder passwordEncoder;
-    private ProfileRefreshTokenMapper refreshTokenMapper;
+    private ProfileRefreshTokenRevoker refreshTokenRevoker;
     private UserAdminCommandService commandService;
 
     @BeforeEach
@@ -62,7 +62,7 @@ class UserAdminCommandServiceTest {
         userRoleMapper = Mockito.mock(SysUserRoleMapper.class);
         permissionService = Mockito.mock(SystemPermissionService.class);
         passwordEncoder = Mockito.mock(PasswordEncoder.class);
-        refreshTokenMapper = Mockito.mock(ProfileRefreshTokenMapper.class);
+        refreshTokenRevoker = Mockito.mock(ProfileRefreshTokenRevoker.class);
         commandService = new UserAdminCommandService(
                 validator,
                 assembler,
@@ -72,7 +72,7 @@ class UserAdminCommandServiceTest {
                 permissionService,
                 passwordEncoder,
                 new TransactionTemplate(Mockito.mock(PlatformTransactionManager.class)),
-                refreshTokenMapper
+                refreshTokenRevoker
         );
     }
 
@@ -293,7 +293,7 @@ class UserAdminCommandServiceTest {
         assertThat(update.getSqlSet()).contains("password_hash=#{ew.paramNameValuePairs.");
         assertThat(update.getParamNameValuePairs()).containsValues("encoded-reset-password");
         assertThat(update.getSqlSegment()).contains("id = #{ew.paramNameValuePairs.");
-        verify(refreshTokenMapper).revokeAllByUserId(eq(61L), any(LocalDateTime.class));
+        verify(refreshTokenRevoker).revokeAllForUser(61L);
     }
 
     @Test
@@ -311,7 +311,7 @@ class UserAdminCommandServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("User does not exist: 61");
 
-        verify(refreshTokenMapper, never()).revokeAllByUserId(anyLong(), any(LocalDateTime.class));
+        verify(refreshTokenRevoker, never()).revokeAllForUser(anyLong());
     }
 
     private SysUserEntity existingUser(Long id, String username) {

@@ -2,7 +2,7 @@ package com.meridian.modules.system.user.service;
 
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
-import com.meridian.modules.system.profile.mapper.ProfileRefreshTokenMapper;
+import com.meridian.modules.system.profile.service.ProfileRefreshTokenRevoker;
 import com.meridian.modules.system.shared.entity.SysOrgEntity;
 import com.meridian.modules.system.shared.entity.SysRoleEntity;
 import com.meridian.modules.system.shared.entity.SysUserEntity;
@@ -36,7 +36,7 @@ public class UserAdminCommandService {
     private final SystemPermissionService permissionService;
     private final PasswordEncoder passwordEncoder;
     private final TransactionTemplate transactionTemplate;
-    private final ProfileRefreshTokenMapper refreshTokenMapper;
+    private final ProfileRefreshTokenRevoker refreshTokenRevoker;
 
     public UserAdminCommandService(
             UserAdminValidator validator,
@@ -47,7 +47,7 @@ public class UserAdminCommandService {
             SystemPermissionService permissionService,
             PasswordEncoder passwordEncoder,
             TransactionTemplate transactionTemplate,
-            ProfileRefreshTokenMapper refreshTokenMapper
+            ProfileRefreshTokenRevoker refreshTokenRevoker
     ) {
         this.validator = validator;
         this.assembler = assembler;
@@ -57,7 +57,7 @@ public class UserAdminCommandService {
         this.permissionService = permissionService;
         this.passwordEncoder = passwordEncoder;
         this.transactionTemplate = transactionTemplate;
-        this.refreshTokenMapper = refreshTokenMapper;
+        this.refreshTokenRevoker = refreshTokenRevoker;
     }
 
     public UserDetailResponse create(UserCreateRequest request) {
@@ -232,7 +232,7 @@ public class UserAdminCommandService {
                         404
                 );
             }
-            refreshTokenMapper.revokeAllByUserId(userId, LocalDateTime.now());
+            refreshTokenRevoker.revokeAllForUser(userId);
         });
     }
 
