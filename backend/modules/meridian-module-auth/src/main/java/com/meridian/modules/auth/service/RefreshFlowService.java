@@ -17,9 +17,6 @@ import java.util.Set;
 
 @Service
 public class RefreshFlowService {
-    static final String REFRESH_HEADER = "X-Meridian-Refresh";
-    static final String REFRESH_CONFIRMATION = "1";
-
     private final RefreshTokenService refreshTokenService;
     private final JwtTokenService jwtTokenService;
     private final AuthorizationSnapshotFactory authorizationSnapshotFactory;
@@ -72,7 +69,8 @@ public class RefreshFlowService {
     }
 
     private void requireRefreshConfirmation(HttpServletRequest request) {
-        if (!REFRESH_CONFIRMATION.equals(request.getHeader(REFRESH_HEADER))) {
+        if (!AuthConfirmationPolicy.REFRESH_CONFIRMATION.equals(
+                request.getHeader(AuthConfirmationPolicy.REFRESH_HEADER))) {
             throw new BusinessException(
                     AuthErrorCode.REFRESH_CONFIRMATION_REQUIRED,
                     "Refresh confirmation is required",

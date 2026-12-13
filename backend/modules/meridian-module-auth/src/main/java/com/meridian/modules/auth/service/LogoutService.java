@@ -8,9 +8,6 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class LogoutService {
-    private static final String REFRESH_HEADER = "X-Meridian-Refresh";
-    private static final String REFRESH_CONFIRMATION = "1";
-
     private final RefreshTokenService refreshTokenService;
     private final AuthCookieWriter authCookieWriter;
 
@@ -26,7 +23,8 @@ public class LogoutService {
     }
 
     private void requireRefreshConfirmation(HttpServletRequest request) {
-        if (!REFRESH_CONFIRMATION.equals(request.getHeader(REFRESH_HEADER))) {
+        if (!AuthConfirmationPolicy.REFRESH_CONFIRMATION.equals(
+                request.getHeader(AuthConfirmationPolicy.REFRESH_HEADER))) {
             throw new BusinessException(
                     AuthErrorCode.REFRESH_CONFIRMATION_REQUIRED,
                     "Refresh confirmation is required",

@@ -162,6 +162,46 @@ class AuthServiceTest {
     }
 
     @Test
+    void readRefreshTokenReturnsEmptyWhenNoCookiesArePresent() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+
+        assertThat(authCookieWriter.readRefreshToken(request)).isEmpty();
+    }
+
+    @Test
+    void readRefreshTokenReturnsEmptyWhenRefreshCookieIsBlank() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setCookies(new Cookie(COOKIE_NAME, "   "));
+
+        assertThat(authCookieWriter.readRefreshToken(request)).isEmpty();
+    }
+
+    @Test
+    void readRefreshTokenUsesFirstNonblankRefreshCookie() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setCookies(
+                new Cookie(COOKIE_NAME, ""),
+                new Cookie(COOKIE_NAME, "   "),
+                new Cookie(COOKIE_NAME, "first-live-token"),
+                new Cookie(COOKIE_NAME, "second-live-token")
+        );
+
+        assertThat(authCookieWriter.readRefreshToken(request))
+                .contains("first-live-token");
+    }
+
+    @Test
+    void readRefreshTokenIgnoresCookiesWithOtherNames() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setCookies(
+                new Cookie("other_cookie", "ignored-token"),
+                new Cookie(COOKIE_NAME, "refresh-token")
+        );
+
+        assertThat(authCookieWriter.readRefreshToken(request)).contains("refresh-token");
+    }
+
+    @Test
     void loginSucceedsCommitsRefreshTokenThenSetsCookieAndRecordsSuccessLog() {
         AuthUser user = new AuthUser(1L, "admin", "encoded-password", "Administrator", true);
         when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
