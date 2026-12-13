@@ -2,7 +2,9 @@ package com.meridian.modules.auth.web;
 
 import com.meridian.modules.auth.dto.LoginRequest;
 import com.meridian.modules.auth.dto.LoginResponse;
-import com.meridian.modules.auth.service.AuthService;
+import com.meridian.modules.auth.service.LoginService;
+import com.meridian.modules.auth.service.LogoutService;
+import com.meridian.modules.auth.service.RefreshFlowService;
 import com.meridian.modules.system.shared.model.UserSummary;
 import com.meridian.platform.core.result.Result;
 import jakarta.servlet.http.Cookie;
@@ -20,12 +22,15 @@ import static org.mockito.Mockito.when;
 
 class AuthControllerTest {
 
-    private final AuthService authService = Mockito.mock(AuthService.class);
-    private final AuthController controller = new AuthController(authService);
+    private final LoginService loginService = Mockito.mock(LoginService.class);
+    private final RefreshFlowService refreshFlowService = Mockito.mock(RefreshFlowService.class);
+    private final LogoutService logoutService = Mockito.mock(LogoutService.class);
+    private final AuthController controller =
+            new AuthController(loginService, refreshFlowService, logoutService);
 
     @Test
-    void controllerExposesRequiredEndpointMethodsAndDelegatesToAuthService() {
-        when(authService.login(any(LoginRequest.class), any(), any())).thenReturn(new LoginResponse(
+    void controllerExposesRequiredEndpointMethodsAndDelegatesToAuthenticationServices() {
+        when(loginService.login(any(LoginRequest.class), any(), any())).thenReturn(new LoginResponse(
                 "access", 7200, new UserSummary("1", "admin", "Administrator", Set.of("SUPER_ADMIN"))
         ));
 
@@ -38,12 +43,12 @@ class AuthControllerTest {
         assertThat(login).isNotNull();
         assertThat(login.getCode()).isEqualTo(0);
         assertThat(login.getData()).isNotNull();
-        verify(authService).login(eq(new LoginRequest("admin", "password")), any(), any());
+        verify(loginService).login(eq(new LoginRequest("admin", "password")), any(), any());
 
         controller.refresh(new MockHttpServletRequest(), new MockHttpServletResponse());
-        verify(authService).refresh(any(), any());
+        verify(refreshFlowService).refresh(any(), any());
 
         controller.logout(new MockHttpServletRequest(), new MockHttpServletResponse());
-        verify(authService).logout(any(), any());
+        verify(logoutService).logout(any(), any());
     }
 }

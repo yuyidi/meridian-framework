@@ -88,24 +88,77 @@ class AuthServiceTest {
     );
     private final ClientIpResolver clientIpResolver = new ClientIpResolver(defaultThrottleProperties);
 
-    private AuthService service;
+    private LoginService loginService;
+    private RefreshFlowService refreshFlowService;
+    private LogoutService logoutService;
+    private AuthCookieWriter authCookieWriter;
 
     @BeforeEach
     void setUp() {
-        service = new AuthService(
+        AuthorizationSnapshotFactory authorizationSnapshotFactory =
+                new AuthorizationSnapshotFactory(permissionProvider);
+        authCookieWriter = new AuthCookieWriter(refreshCookieService, jwtProperties, cookieProperties);
+        loginService = new LoginService(
                 userLoader,
                 passwordEncoder,
                 jwtTokenService,
-                permissionProvider,
+                authorizationSnapshotFactory,
                 refreshTokenService,
-                refreshCookieService,
+                authCookieWriter,
                 loginLogWriter,
-                cookieProperties,
-                jwtProperties,
                 transactionTemplate,
                 loginFailureThrottleService,
                 clientIpResolver
         );
+        refreshFlowService = new RefreshFlowService(
+                refreshTokenService,
+                jwtTokenService,
+                authorizationSnapshotFactory,
+                authCookieWriter,
+                transactionTemplate
+        );
+        logoutService = new LogoutService(refreshTokenService, authCookieWriter);
+    }
+
+    @Test
+    void authorizationSnapshotMapsValidRolesAndPermissionsAndFiltersInvalidCodes() {
+        when(permissionProvider.loadRoleCodes(1L))
+                .thenReturn(Set.of("SUPER_ADMIN", "ROLE_INVALID", "invalid role"));
+        when(permissionProvider.loadPermissions(1L))
+                .thenReturn(Set.of("profile:self:view", "invalid:permission"));
+
+        AuthorizationSnapshotFactory.AuthorizationSnapshot snapshot =
+                new AuthorizationSnapshotFactory(permissionProvider).create(1L);
+
+        assertThat(snapshot.roleCodes()).containsExactlyInAnyOrder(
+                "SUPER_ADMIN", "ROLE_INVALID", "invalid role"
+        );
+        assertThat(snapshot.authorities()).containsExactlyInAnyOrder(
+                "ROLE_SUPER_ADMIN", "PERMISSION_profile:self:view"
+        );
+    }
+
+    @Test
+    void authCookieWriterWritesAndClearsRefreshCookies() {
+        AuthCookieWriter cookieWriter =
+                new AuthCookieWriter(refreshCookieService, jwtProperties, cookieProperties);
+        when(refreshCookieService.create("opaque-refresh-token", Duration.ofSeconds(604800)))
+                .thenReturn(refreshCookie("opaque-refresh-token", Duration.ofSeconds(604800)));
+        when(refreshCookieService.clear())
+                .thenReturn(refreshCookie("", Duration.ZERO));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        cookieWriter.writeRefreshToken("opaque-refresh-token", response);
+        cookieWriter.clearRefreshCookie(response);
+
+        verify(refreshCookieService).create("opaque-refresh-token", Duration.ofSeconds(604800));
+        verify(refreshCookieService).clear();
+        assertThat(response.getHeaders("Set-Cookie")).hasSize(2);
+        assertThat(response.getHeaders("Set-Cookie").get(0)).contains(COOKIE_NAME)
+                .contains("opaque-refresh-token")
+                .contains("Max-Age=604800");
+        assertThat(response.getHeaders("Set-Cookie").get(1)).contains(COOKIE_NAME)
+                .contains("Max-Age=0");
     }
 
     @Test
@@ -127,7 +180,7 @@ class AuthServiceTest {
 
         MockHttpServletRequest request = loginRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
-        LoginResponse result = service.login(new LoginRequest("admin", "password"), request, response);
+        LoginResponse result = loginService.login(new LoginRequest("admin", "password"), request, response);
 
         assertThat(result.accessToken()).isEqualTo("access-token");
         assertThat(result.expiresIn()).isEqualTo(7200L);
@@ -165,23 +218,13 @@ class AuthServiceTest {
         Logger degradedLogger = Mockito.mock(Logger.class);
         RuntimeException persistenceFailure = new RuntimeException("login log table unavailable");
         doThrow(persistenceFailure).when(degradedMapper).insert(any(LoginLogEntity.class));
-        AuthService serviceWithDegradedAuditLog = new AuthService(
-                userLoader,
-                passwordEncoder,
-                jwtTokenService,
-                permissionProvider,
-                refreshTokenService,
-                refreshCookieService,
+        LoginService serviceWithDegradedAuditLog = loginServiceWith(
                 new LoginLogWriter(
                         degradedMapper,
                         Clock.fixed(Instant.parse("2026-11-23T12:00:00Z"), ZoneOffset.UTC),
                         degradedLogger
                 ),
-                cookieProperties,
-                jwtProperties,
-                transactionTemplate,
-                loginFailureThrottleService,
-                clientIpResolver
+                loginFailureThrottleService
         );
 
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -208,11 +251,11 @@ class AuthServiceTest {
         when(userLoader.findByUsernameForLogin("admin")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("wrong", "encoded-password")).thenReturn(false);
 
-        assertThatThrownBy(() -> service.login(
+        assertThatThrownBy(() -> loginService.login(
                 new LoginRequest("unknown", "password"), loginRequest(), new MockHttpServletResponse()))
                 .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(
                         error.getErrorCode().getCode()).isEqualTo("AUTH_1001"));
-        assertThatThrownBy(() -> service.login(
+        assertThatThrownBy(() -> loginService.login(
                 new LoginRequest("admin", "wrong"), loginRequest(), new MockHttpServletResponse()))
                 .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(
                         error.getErrorCode().getCode()).isEqualTo("AUTH_1001"));
@@ -237,19 +280,9 @@ class AuthServiceTest {
                 new LoginThrottleProperties(2, 5, Duration.ofMinutes(15), 10, List.of("127.0.0.1", "::1")),
                 Clock.fixed(Instant.EPOCH, ZoneOffset.UTC)
         );
-        AuthService throttledService = new AuthService(
-                userLoader,
-                passwordEncoder,
-                jwtTokenService,
-                permissionProvider,
-                refreshTokenService,
-                refreshCookieService,
+        LoginService throttledService = loginServiceWith(
                 loginLogWriter,
-                cookieProperties,
-                jwtProperties,
-                transactionTemplate,
-                lowLimitThrottle,
-                clientIpResolver
+                lowLimitThrottle
         );
         ExecutorService executor = Executors.newFixedThreadPool(10);
         CountDownLatch start = new CountDownLatch(1);
@@ -301,7 +334,7 @@ class AuthServiceTest {
                 new LoginThrottleProperties(2, 5, Duration.ofSeconds(10), 10, List.of("127.0.0.1", "::1")),
                 clock
         );
-        AuthService throttledService = serviceWith(throttle);
+        LoginService throttledService = loginServiceWith(loginLogWriter, throttle);
 
         assertThatThrownBy(() -> throttledService.login(
                 new LoginRequest("admin", "wrong"), loginRequest(), new MockHttpServletResponse()))
@@ -348,7 +381,7 @@ class AuthServiceTest {
                 new LoginThrottleProperties(2, 2, Duration.ofSeconds(10), 10, List.of("127.0.0.1", "::1")),
                 clock
         );
-        AuthService throttledService = serviceWith(throttle);
+        LoginService throttledService = loginServiceWith(loginLogWriter, throttle);
 
         assertThatThrownBy(() -> throttledService.login(
                 new LoginRequest("alice", "wrong"), loginRequest(), new MockHttpServletResponse()))
@@ -362,17 +395,22 @@ class AuthServiceTest {
         assertThat(throttle.isBlocked("carol", "192.0.2.10")).isFalse();
     }
 
-    private AuthService serviceWith(LoginFailureThrottleService throttle) {
-        return new AuthService(
+    private LoginService loginServiceWith(
+            LoginLogWriter loginLogWriter,
+            LoginFailureThrottleService throttle
+    ) {
+        AuthorizationSnapshotFactory authorizationSnapshotFactory =
+                new AuthorizationSnapshotFactory(permissionProvider);
+        AuthCookieWriter cookieWriter =
+                new AuthCookieWriter(refreshCookieService, jwtProperties, cookieProperties);
+        return new LoginService(
                 userLoader,
                 passwordEncoder,
                 jwtTokenService,
-                permissionProvider,
+                authorizationSnapshotFactory,
                 refreshTokenService,
-                refreshCookieService,
+                cookieWriter,
                 loginLogWriter,
-                cookieProperties,
-                jwtProperties,
                 transactionTemplate,
                 throttle,
                 clientIpResolver
@@ -427,7 +465,7 @@ class AuthServiceTest {
         TransactionStatus transaction = Mockito.mock(TransactionStatus.class);
         when(transactionManager.getTransaction(any())).thenReturn(transaction);
 
-        service.login(new LoginRequest("admin", "password"), loginRequest(), new MockHttpServletResponse());
+        loginService.login(new LoginRequest("admin", "password"), loginRequest(), new MockHttpServletResponse());
 
         InOrder ordered = inOrder(transactionManager, userLoader, refreshTokenService);
         ordered.verify(transactionManager).getTransaction(any());
@@ -445,19 +483,9 @@ class AuthServiceTest {
                 new LoginThrottleProperties(2, 5, Duration.ofMinutes(15), 10, List.of("127.0.0.1", "::1")),
                 Clock.fixed(Instant.EPOCH, ZoneOffset.UTC)
         );
-        AuthService throttledService = new AuthService(
-                userLoader,
-                passwordEncoder,
-                jwtTokenService,
-                permissionProvider,
-                refreshTokenService,
-                refreshCookieService,
+        LoginService throttledService = loginServiceWith(
                 loginLogWriter,
-                cookieProperties,
-                jwtProperties,
-                transactionTemplate,
-                lowLimitThrottle,
-                clientIpResolver
+                lowLimitThrottle
         );
 
         for (int attempt = 0; attempt < 2; attempt++) {
@@ -489,7 +517,7 @@ class AuthServiceTest {
         )));
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
 
-        assertThatThrownBy(() -> service.login(
+        assertThatThrownBy(() -> loginService.login(
                 new LoginRequest("disabled", "password"), loginRequest(), new MockHttpServletResponse()))
                 .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(
                         error.getErrorCode().getCode()).isEqualTo("AUTH_1005"));
@@ -521,7 +549,7 @@ class AuthServiceTest {
                 .thenReturn(refreshCookie("new-refresh-token", Duration.ofSeconds(604800)));
 
         MockHttpServletResponse response = new MockHttpServletResponse();
-        var result = service.refresh(request, response);
+        var result = refreshFlowService.refresh(request, response);
 
         assertThat(result.accessToken()).isEqualTo("new-access-token");
         assertThat(result.expiresIn()).isEqualTo(7200L);
@@ -545,7 +573,7 @@ class AuthServiceTest {
                 .thenReturn(new RotatedRefreshToken(10L, 20L, 1L, "new-refresh-token", user));
         when(jwtTokenService.issueAccessToken(eq(1L), eq("admin"), any())).thenThrow(responseFailure);
 
-        assertThatThrownBy(() -> service.refresh(request, new MockHttpServletResponse()))
+        assertThatThrownBy(() -> refreshFlowService.refresh(request, new MockHttpServletResponse()))
                 .isSameAs(responseFailure);
 
         verify(userLoader, never()).findActiveById(any());
@@ -563,7 +591,7 @@ class AuthServiceTest {
                         new AuthUser(2L, "disabled", "encoded-password", "Disabled User", false)
                 ));
 
-        assertThatThrownBy(() -> service.refresh(request, new MockHttpServletResponse()))
+        assertThatThrownBy(() -> refreshFlowService.refresh(request, new MockHttpServletResponse()))
                 .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(
                         error.getErrorCode().getCode()).isEqualTo("AUTH_1005"));
     }
@@ -580,7 +608,7 @@ class AuthServiceTest {
                 .maxAge(Duration.ZERO)
                 .build());
 
-        service.logout(request, response);
+        logoutService.logout(request, response);
 
         verify(refreshTokenService).revoke("logout-refresh-token");
         verify(refreshCookieService).clear();
@@ -590,10 +618,10 @@ class AuthServiceTest {
 
     @Test
     void refreshAndLogoutRequireMeridianRefreshHeader() {
-        assertThatThrownBy(() -> service.refresh(new MockHttpServletRequest(), new MockHttpServletResponse()))
+        assertThatThrownBy(() -> refreshFlowService.refresh(new MockHttpServletRequest(), new MockHttpServletResponse()))
                 .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(
                         error.getErrorCode().getCode()).isEqualTo("AUTH_1006"));
-        assertThatThrownBy(() -> service.logout(new MockHttpServletRequest(), new MockHttpServletResponse()))
+        assertThatThrownBy(() -> logoutService.logout(new MockHttpServletRequest(), new MockHttpServletResponse()))
                 .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(
                         error.getErrorCode().getCode()).isEqualTo("AUTH_1006"));
     }
