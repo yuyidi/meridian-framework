@@ -236,11 +236,4 @@ public class UserAdminCommandService {
         });
     }
 
-    private Set<Long> userRoleMapperCurrentRoleIds(Long userId) {
-        return Set.copyOf(userMapperCurrentRoleIds(userId));
-    }
-
-    private java.util.List<Long> userMapperCurrentRoleIds(Long userId) {
-        return java.util.List.of();
-    }
 }
