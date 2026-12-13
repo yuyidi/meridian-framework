@@ -282,12 +282,12 @@ The former `AuthService` is split into focused collaborators:
 
 | Service | Responsibility |
 | --- | --- |
-| `LoginService` | Credential verification, throttling, token issuance, response assembly, and login logging |
+| `LoginService` | Credential verification, throttling, token issuance, response assembly, and success/failure login logging |
 | `RefreshFlowService` | Refresh confirmation, token rotation, authorization snapshot refresh, and response assembly |
-| `LogoutService` | Refresh-token revocation and cookie clearing |
+| `LogoutService` | Refresh confirmation enforcement, refresh-token revocation, and cookie clearing |
 | `AuthorizationSnapshotFactory` | Role, permission, and authority snapshot construction |
 | `AuthCookieWriter` | Refresh-cookie reading, writing, and clearing |
-| `AuthConfirmationPolicy` | Shared `X-Meridian-Refresh` confirmation policy |
+| `AuthConfirmationPolicy` | Shared `X-Meridian-Refresh` constants; refresh and logout each enforce the confirmation check |
 
 The controller still exposes the same login, refresh, and logout contracts.
 

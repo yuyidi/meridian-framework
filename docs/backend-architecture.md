@@ -110,12 +110,12 @@ The former `AuthService` has been removed. `AuthController` now coordinates focu
 
 | Collaborator | Responsibility |
 | --- | --- |
-| `LoginService` | Credential verification, login throttling, access/refresh-token issuance, login response assembly, and successful login logging |
+| `LoginService` | Credential verification, login throttling, access/refresh-token issuance, login response assembly, and success/failure login logging |
 | `RefreshFlowService` | Refresh confirmation, token validation and rotation, authorization snapshot refresh, and refresh response assembly |
-| `LogoutService` | Refresh-token revocation and refresh-cookie clearing |
+| `LogoutService` | Refresh confirmation enforcement, refresh-token revocation, and refresh-cookie clearing |
 | `AuthorizationSnapshotFactory` | Role code and permission loading, validation, and `ROLE_*` / `PERMISSION_*` authority construction |
 | `AuthCookieWriter` | Refresh-cookie reading, writing, and clearing |
-| `AuthConfirmationPolicy` | Shared `X-Meridian-Refresh` constant and confirmation check used by refresh and logout |
+| `AuthConfirmationPolicy` | Shared `X-Meridian-Refresh` constants; `RefreshFlowService` and `LogoutService` each enforce the confirmation check |
 
 The existing `/api/auth/login`, `/api/auth/refresh`, and `/api/auth/logout` contracts, token claims, cookie attributes, error codes, and security behavior are unchanged.
 

@@ -38,12 +38,12 @@ The former broad `AuthService` is split into focused backend collaborators:
 
 | Collaborator | Responsibility |
 | --- | --- |
-| `LoginService` | Credential verification, throttling, token issuance, response assembly, and successful login logging |
+| `LoginService` | Credential verification, throttling, token issuance, response assembly, and success/failure login logging |
 | `RefreshFlowService` | Refresh confirmation, token rotation, snapshot refresh, and refresh response assembly |
-| `LogoutService` | Refresh-token revocation and cookie clearing |
+| `LogoutService` | Refresh confirmation enforcement, refresh-token revocation, and cookie clearing |
 | `AuthorizationSnapshotFactory` | Role, permission, and `ROLE_*` / `PERMISSION_*` authority snapshot construction |
 | `AuthCookieWriter` | Refresh-cookie reading, writing, and clearing |
-| `AuthConfirmationPolicy` | Shared `X-Meridian-Refresh` confirmation check |
+| `AuthConfirmationPolicy` | Shared `X-Meridian-Refresh` constants; refresh and logout each enforce the confirmation check |
 
 The split is an internal backend implementation detail. Endpoint paths, request and response contracts, token claims, cookie attributes, and error codes are unchanged. See [backend-architecture.md](backend-architecture.md) for the full architecture guardrails.
 
