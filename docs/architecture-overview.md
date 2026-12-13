@@ -2,7 +2,7 @@
 
 Meridian Framework is a modular monolith foundation for enterprise applications. It combines a Spring Boot 4 backend, a Vue 3 workbench frontend, MySQL/Flyway persistence, JWT authentication, RBAC authorization, explicit row-level data permissions, and a complete local/CI verification workflow.
 
-This document is the architectural map of the repository. It explains the module boundaries, core classes, database model, frontend structure, security/data-permission flows, testing strategy, and current release boundaries.
+This document is the architectural map of the repository. It explains the module boundaries, core classes, database model, frontend structure, security/data-permission flows, testing strategy, and current release boundaries. Detailed backend boundary rules and service decomposition are described in [backend-architecture.md](backend-architecture.md).
 
 ## 1. Current positioning
 
@@ -57,7 +57,7 @@ meridian-framework/
 └── README.md
 ```
 
-The backend is a modular monolith. `platform` modules contain reusable technical capabilities, `modules` contain business domains, and `meridian-server` assembles the application.
+The backend is a modular monolith. `platform` modules contain reusable technical capabilities, `modules` contain business domains, and `meridian-server` assembles the application. The module direction and internal system packages are guarded by ArchUnit tests.
 
 ## 3. Backend module architecture
 
@@ -276,17 +276,20 @@ Authentication-specific error codes:
 - `AUTH_1005`
 - `AUTH_1006`
 
-### `AuthService`
+### Authentication service decomposition
 
-Main authentication service:
+The former `AuthService` is split into focused collaborators:
 
-1. Load user by username
-2. Verify BCrypt password
-3. Verify enabled state
-4. Issue access token
-5. Issue refresh token in a transaction
-6. Set refresh cookie
-7. Write login log
+| Service | Responsibility |
+| --- | --- |
+| `LoginService` | Credential verification, throttling, token issuance, response assembly, and login logging |
+| `RefreshFlowService` | Refresh confirmation, token rotation, authorization snapshot refresh, and response assembly |
+| `LogoutService` | Refresh-token revocation and cookie clearing |
+| `AuthorizationSnapshotFactory` | Role, permission, and authority snapshot construction |
+| `AuthCookieWriter` | Refresh-cookie reading, writing, and clearing |
+| `AuthConfirmationPolicy` | Shared `X-Meridian-Refresh` confirmation policy |
+
+The controller still exposes the same login, refresh, and logout contracts.
 
 ### `RefreshTokenService`
 
@@ -317,7 +320,9 @@ Provides a testable clock.
 
 ## 9. System module
 
-The system module is the largest business module and owns system administration, RBAC, logs, dictionaries, and data permissions.
+The system module is the largest business module and owns system administration, RBAC, logs, dictionaries, and data permissions. Internally it is feature-first: production code lives under `user`, `role`, `menu`, `organization`, `dictionary`, `configuration`, `loginlog`, `operationlog`, `profile`, `datascope`, or `shared`, rather than root-level technical packages. ArchUnit enforces this package set.
+
+See [backend-architecture.md](backend-architecture.md) for the complete package map and architecture rules.
 
 ### Core models
 
@@ -354,7 +359,11 @@ Out-of-scope targets return `COMMON_0404`, HTTP 404, and `Data not found`.
 | --- | --- |
 | `SystemAuthUserLoader` | Loads active users for authentication |
 | `SystemPermissionService` | Loads permissions, role codes, and super-admin state |
-| `SystemUserAdminService` | User CRUD, status, password reset, role assignment, data-scope enforcement |
+| `UserAdminQueryService` | User page, detail, and assigned-role reads |
+| `UserAdminCommandService` | User create, update, delete, status, and password reset |
+| `UserRoleAssignmentService` | Transactional user-role assignment |
+| `UserAdminValidator` | User, organization, role, password, data-scope, and protected-role validation |
+| `UserAdminAssembler` | User DTO assembly and contact masking |
 | `SystemRoleAdminService` | Role CRUD and `dataScope` handling |
 | `SystemRoleService` | Role summaries and role-menu assignment |
 | `SystemMenuService` | Current-user navigation menus |
@@ -619,6 +628,7 @@ frontend/src/
 
 Backend coverage:
 
+- Architecture tests for module boundaries, layering, package cycles, and system feature packages
 - Unit tests
 - Service tests
 - H2 mapper tests

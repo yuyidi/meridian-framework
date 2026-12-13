@@ -34,6 +34,20 @@ durable browser regression tests
 
 See [profile-and-logs.md](profile-and-logs.md) for the 4B APIs, permissions, sanitized operation logs, password-change behavior, and Playwright suite.
 
+## Backend architecture
+
+The backend system module is feature-first. Code for users, roles, menus, organizations, dictionaries, configuration, logs, profiles, and data-scope behavior lives under its matching `com.meridian.modules.system.<feature>` package. ArchUnit tests enforce the approved feature set and the module-level architecture rules.
+
+For user administration, the controller depends on focused collaborators rather than a single broad service:
+
+- `UserAdminQueryService` — user page, detail, and assigned-role reads
+- `UserAdminCommandService` — create, update, logical delete, status, and password reset
+- `UserRoleAssignmentService` — transactional role assignment
+- `UserAdminValidator` — user, organization, role, password, data-scope, and protected-role validation
+- `UserAdminAssembler` — DTO assembly and contact masking
+
+See [backend-architecture.md](backend-architecture.md) for the full package map and enforced rules.
+
 ## Permission model
 
 The pages are guarded by route permissions and their actions are guarded by action permissions:
@@ -144,6 +158,12 @@ PATCH  /api/system/users/{id}/password
 GET    /api/system/users/{id}/roles
 PUT    /api/system/users/{id}/roles
 ```
+
+Architecture:
+
+- `UserAdminController` calls the focused query, command, and role-assignment services listed above.
+- No controller directly accesses a mapper; controllers remain HTTP and authorization adapters.
+- The existing request/response contracts and error behavior are unchanged.
 
 Rules:
 

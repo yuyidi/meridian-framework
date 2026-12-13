@@ -32,6 +32,21 @@ Wrong username, wrong password, and unknown users return the same generic invali
 
 Repeated failures are throttled independently by account and client IP. The defaults allow 5 failures per account and 20 failures per IP in a 15-minute sliding window; a successful login clears that account's failure window. Throttled requests return `AUTH_1007` with HTTP `429` and are not counted again. The limits are configurable through `meridian.security.login-throttle`. Login usernames are limited to 64 characters and passwords to 72 characters. The throttle state is in-memory and per JVM; it resets on process restart and is not shared across horizontally scaled instances. Behind a proxy, the backend uses `X-Real-IP` only when the direct remote address matches the explicitly configured `meridian.security.login-throttle.trusted-proxies` list; the default is loopback only. Entries may be exact IPs or CIDR ranges.
 
+## Authentication service decomposition
+
+The former broad `AuthService` is split into focused backend collaborators:
+
+| Collaborator | Responsibility |
+| --- | --- |
+| `LoginService` | Credential verification, throttling, token issuance, response assembly, and successful login logging |
+| `RefreshFlowService` | Refresh confirmation, token rotation, snapshot refresh, and refresh response assembly |
+| `LogoutService` | Refresh-token revocation and cookie clearing |
+| `AuthorizationSnapshotFactory` | Role, permission, and `ROLE_*` / `PERMISSION_*` authority snapshot construction |
+| `AuthCookieWriter` | Refresh-cookie reading, writing, and clearing |
+| `AuthConfirmationPolicy` | Shared `X-Meridian-Refresh` confirmation check |
+
+The split is an internal backend implementation detail. Endpoint paths, request and response contracts, token claims, cookie attributes, and error codes are unchanged. See [backend-architecture.md](backend-architecture.md) for the full architecture guardrails.
+
 ## Access token storage and transport
 
 - The frontend keeps the access token in memory only.
