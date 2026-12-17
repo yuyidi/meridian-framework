@@ -152,6 +152,28 @@ Unauthenticated API requests return HTTP `401`. A disabled user's unexpired acce
 
 Supported system-management requests additionally pass a row-level data-scope check after authorization. Out-of-scope targets return `COMMON_0404` with HTTP `404`; see [data-permissions.md](data-permissions.md).
 
+## Executable RBAC contract
+
+The backend has automated contract tests that keep the RBAC model from drifting:
+
+- Every module handler is classified as public, personal, or RBAC-protected.
+- Every RBAC-protected handler must use a `hasAuthority('PERMISSION_<code>')` expression.
+- Permission codes must pass `PermissionCodeValidator`.
+- Controller permission codes and active `sys_menu` permission codes must match exactly.
+- Built-in role permission sets are pinned.
+- Login and refresh token authority snapshots are pinned.
+- `SUPER_ADMIN` must receive every active permission.
+
+The generated endpoint and role matrix is maintained at [rbac-permission-matrix.md](rbac-permission-matrix.md).
+
+Regenerate the matrix after changing controllers or seeded permissions:
+
+```bash
+./scripts/update-rbac-permission-matrix.sh
+```
+
+The comparison test fails when the checked-in matrix no longer matches code and seed data.
+
 ## Role-menu assignment API
 
 Milestone 3 exposes the minimal assignment APIs needed to exercise RBAC:

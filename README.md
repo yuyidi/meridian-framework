@@ -77,7 +77,7 @@ The initializer runs only when there are no active users in `sys_user` and the `
 
 ## Authorization
 
-See [docs/authorization.md](docs/authorization.md) for the role/menu/permission model, frontend route and button behavior, backend enforcement, assignment APIs, and Milestone 4 boundary.
+See [docs/authorization.md](docs/authorization.md) for the role/menu/permission model, frontend route and button behavior, backend enforcement, assignment APIs, and Milestone 4 boundary. The generated API and role matrix is maintained in [docs/rbac-permission-matrix.md](docs/rbac-permission-matrix.md).
 
 ## Data permissions
 

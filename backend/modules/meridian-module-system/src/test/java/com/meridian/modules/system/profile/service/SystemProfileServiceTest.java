@@ -266,7 +266,8 @@ class SystemProfileServiceTest {
                 .containsExactly("/api/me");
         Method profileMethod = ProfileController.class.getMethod("profile");
         assertThat(profileMethod.getAnnotation(GetMapping.class).value()).containsExactly("/profile");
-        assertThat(profileMethod.getAnnotation(PreAuthorize.class)).isNull();
+        assertThat(profileMethod.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('PERMISSION_profile:self:view')");
         Method updateMethod = ProfileController.class.getMethod("update", ProfileUpdateRequest.class);
         assertThat(updateMethod.getAnnotation(PutMapping.class).value()).containsExactly("/profile");
         assertThat(updateMethod.getAnnotation(PreAuthorize.class).value())

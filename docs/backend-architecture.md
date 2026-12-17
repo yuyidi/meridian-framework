@@ -28,6 +28,22 @@ platform  ←  modules  ←  meridian-server
 
 `meridian-module-auth` may depend on `meridian-module-system` because authentication uses the system module's user and permission loaders. The reverse dependency is forbidden. Platform modules are reusable technical capabilities and do not know about Meridian business modules.
 
+## RBAC contract hardening
+
+The `meridian-server` test suite contains executable RBAC contracts:
+
+- Handler methods are classified as public, personal, or RBAC-protected.
+- RBAC-protected handlers must declare a valid `@PreAuthorize` permission.
+- Controller permissions and active `sys_menu` permissions must match exactly.
+- Built-in role permission sets and token authority snapshots are pinned.
+- `docs/rbac-permission-matrix.md` is generated from handler mappings and seed data.
+
+The matrix can be regenerated with:
+
+```bash
+./scripts/update-rbac-permission-matrix.sh
+```
+
 ## Automated architecture rules
 
 The guardrails live in `backend/meridian-server/src/test/java/com/meridian/server/architecture`:
