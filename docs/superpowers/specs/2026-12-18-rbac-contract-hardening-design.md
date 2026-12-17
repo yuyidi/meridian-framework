@@ -67,7 +67,6 @@ These are authenticated but intentionally do not use a global RBAC permission:
 ```text
 GET /api/me/menus
 GET /api/me/permissions
-GET /api/me/profile
 ```
 
 ### RBAC-protected endpoints

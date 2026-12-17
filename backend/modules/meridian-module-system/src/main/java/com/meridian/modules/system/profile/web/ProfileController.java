@@ -30,6 +30,7 @@ public class ProfileController {
     }
 
     @GetMapping("/profile")
+    @PreAuthorize("hasAuthority('PERMISSION_profile:self:view')")
     public Result<ProfileResponse> profile() {
         return Result.success(profileService.getProfile(currentUserId()));
     }
