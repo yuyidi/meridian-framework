@@ -3,10 +3,13 @@ package com.meridian.modules.auth.service;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
 @Service
 public class ClientIpResolver {
+    private static final Pattern IP_LITERAL = Pattern.compile("^[0-9A-Fa-f:.]+$");
+
     private final LoginThrottleProperties properties;
 
     public ClientIpResolver(LoginThrottleProperties properties) {
@@ -19,8 +22,12 @@ public class ClientIpResolver {
         if (realIp == null || realIp.isBlank() || !isTrustedProxy(remoteAddr)) {
             return remoteAddr;
         }
+        String candidate = realIp.trim();
+        if (!IP_LITERAL.matcher(candidate).matches()) {
+            return remoteAddr;
+        }
         try {
-            return InetAddress.getByName(realIp.trim()).getHostAddress();
+            return InetAddress.getByName(candidate).getHostAddress();
         } catch (UnknownHostException exception) {
             return remoteAddr;
         }
